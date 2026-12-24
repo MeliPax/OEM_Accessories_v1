@@ -1,0 +1,125 @@
+# ============================================================================
+# OEM DATA ONBOARDING ASSESSMENT FRAMEWORK - INDEX
+# VERSION 1.0 (DRAFT)
+#
+# PURPOSE:
+# A configurable assessment for all OEMs: profile the incoming accessory data,
+# apply data quality rules, and tell the team whether it is ready to integrate.
+#
+# PRODUCES:
+# - Source column mapping
+# - Data profiling
+# - Completeness assessment
+# - Data quality issue register
+# - Transformation plan
+# - Integration readiness decision
+#
+# ENTITY:
+# OEM accessory fitments
+#
+# DESIGN: relational, in as few files as possible.
+#   - Each file is split into sections; each section is a table whose entries have a key.
+#   - A fact is written once, in the section it belongs to.
+#   - Sections refer to each other only by key (see "relations").
+#   - A relation is stored on one side only (a data element names its category;
+#     the category doesn't list its data elements).
+#
+# NAMING:
+#   - Descriptive names; no abbreviations except business terms (MSRP).
+#   - Industry terms: data element (ISO/IEC 11179), data quality dimensions and
+#     completeness (DAMA-DMBOK), data quality rules, canonical data model.
+#   - accy_v2 upstream.yaml names kept where the meaning is the same
+#     (required, expected_data_type, detect_by_keyword, validation_gates).
+#   - Data quality rules say what good data looks like (is_numeric);
+#     issue types say what is wrong (invalid_number).
+#
+# Values marked "TO CONFIRM" are placeholders.
+# ============================================================================
+
+schema:
+  name: OEM Data Onboarding Assessment Framework
+  version: 1.0
+  entity: accessory_fitment
+
+# ----------------------------------------------------------------------------
+# FILES
+# ----------------------------------------------------------------------------
+files:
+
+  specification:                                  # shared by all OEMs
+    data_elements:      spec/data_elements.yaml       # WHAT data we need
+    assessment_rules:   spec/assessment_rules.yaml    # HOW the data is judged
+    assessment_process: spec/assessment_process.yaml  # HOW an assessment runs, and its report
+
+  oem_settings:                                   # one file per OEM (template: oem_settings/_template.yaml)
+    kia: oem_settings/kia.yaml
+    # mazda: oem_settings/mazda.yaml              # next
+
+  assessment_results: assessment_results/<oem>/   # results; kia/expected_assessment_results.yaml is the Kia answer key
+
+# ----------------------------------------------------------------------------
+# SECTIONS PER FILE
+# ----------------------------------------------------------------------------
+sections:
+
+  data_elements:      [data_element_categories, canonical_data_model, data_elements]
+  assessment_rules:   [completeness_thresholds, completeness_statuses, issue_severity_levels,
+                       data_quality_issue_types, data_quality_dimensions, data_types,
+                       data_quality_rules, data_profiling_metrics, transformation_rules,
+                       source_record_structures]
+  assessment_process: [intake, validation_gates, source_column_matching, column_match_confidence_levels,
+                       profiling, assessment_workflow, integration_readiness_decision,
+                       assessment_report_layout]
+
+# ----------------------------------------------------------------------------
+# RELATIONS  (field -> section it points to)
+# ----------------------------------------------------------------------------
+relations:
+
+  # data element fields
+  - data_elements.category                                      -> data_element_categories
+  - data_elements.completeness_threshold                        -> completeness_thresholds
+  - data_elements.expected_data_type                            -> data_types
+  - data_elements.additional_data_quality_rules                 -> data_quality_rules
+  - data_elements.rule_parameter_overrides                      -> data_quality_rules
+  - data_elements.transformations                               -> transformation_rules
+  - data_elements.source_column_layouts.source_record_structure -> source_record_structures
+  - data_elements.source_column_layouts.transformations         -> transformation_rules
+  - data_elements.source_column_layouts.additional_data_quality_rules -> data_quality_rules
+
+  # canonical data model
+  - canonical_data_model.uniqueness_key                         -> data_elements
+  - canonical_data_model.dataset_level_data_quality_rules       -> data_quality_rules
+
+  # assessment rules
+  - data_types.default_data_quality_rules                       -> data_quality_rules
+  - data_types.profiling                                        -> data_profiling_metrics
+  - data_quality_rules.data_quality_dimension                   -> data_quality_dimensions
+  - data_quality_rules.raises_issue_type(_by_status)            -> data_quality_issue_types
+  - data_quality_issue_types.severity                           -> issue_severity_levels
+  - source_record_structures.transformations                    -> transformation_rules
+
+  # assessment process
+  - profiling.*_metrics                                         -> data_profiling_metrics
+  - assessment_workflow.raises_issue_types                      -> data_quality_issue_types
+
+  # OEM settings
+  - oem_settings.extra_known_source_column_names                -> data_elements
+  - oem_settings.rule_parameter_overrides                       -> data_elements, data_quality_rules
+
+# ----------------------------------------------------------------------------
+# WHERE TO MAKE A CHANGE
+# ----------------------------------------------------------------------------
+where_to_make_a_change:
+
+  add_data_element:            "spec/data_elements.yaml: add an entry under data_elements"
+  add_source_column_name:      "spec/data_elements.yaml: the element's known_source_column_names (one OEM only: oem_settings/<oem>.yaml)"
+  add_source_column_layout:    "spec/data_elements.yaml: under the element's source_column_layouts"
+  change_completeness_threshold: "spec/assessment_rules.yaml: completeness_thresholds"
+  change_issue_severity:       "spec/assessment_rules.yaml: the issue type's severity"
+  add_data_quality_rule:       "spec/assessment_rules.yaml: data_quality_rules (+ data_quality_issue_types if new); then on a data type or data element"
+  change_rule_limits:          "spec/assessment_rules.yaml: the rule's params (one element: data_elements.yaml; one OEM: oem_settings/<oem>.yaml)"
+  add_transformation_rule:     "spec/assessment_rules.yaml: transformation_rules; then on a data element, layout or record structure"
+  change_assessment_process:   "spec/assessment_process.yaml"
+  change_assessment_report:    "spec/assessment_process.yaml: assessment_report_layout"
+  add_oem:                     "copy oem_settings/_template.yaml; list it under files.oem_settings above"

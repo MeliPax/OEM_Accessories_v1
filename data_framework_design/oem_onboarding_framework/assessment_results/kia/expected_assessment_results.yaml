@@ -1,0 +1,120 @@
+# ============================================================================
+# KIA - EXPECTED ASSESSMENT RESULTS (answer key)
+#
+# Worked out by hand from the spec and the manual findings in
+# source_code/KIA/finding/notes_dump.md (finding IDs in comments).
+# A future assessment run on Kia must reproduce these results.
+# Counts are source rows unless stated otherwise.
+# ============================================================================
+
+oem: kia
+settings: oem_settings/kia.yaml
+
+# ----------------------------------------------------------------------------
+# INTAKE (sheet 2)
+# ----------------------------------------------------------------------------
+intake:
+  header_row: 1                  # header check passes: every required element found
+  data_rows: 2462
+  columns: 31
+  source_record_structure: aggregated      # year_from_year_to + multiple_trim_columns
+
+# ----------------------------------------------------------------------------
+# MAPPING (sheet 3)
+# ----------------------------------------------------------------------------
+mapping:
+
+  part_number:          {source: "Part\nNumber",                 cleaned: part_number,                 method: known_source_column_names,       confidence: high}
+  model_year:
+    source_column_layout: year_from_year_to
+    from:               {source: "Model \nYear \nFrom",          cleaned: model_year_from,             method: known_source_column_names,       confidence: high}
+    to:                 {source: "Model \nYear \nTo",            cleaned: model_year_to,               method: known_source_column_names,       confidence: high}
+  model_name:           {source: "Model",                        cleaned: model,                       method: known_source_column_names,       confidence: high}
+  trim_level:
+    source_column_layout: multiple_trim_columns
+    sources: ["Trim 1", "Trim 2", "Trim 3", "Trim 4", "Trim 5", "Trim 6", "Trim 7", "Trim 8"]
+    method: column_pattern
+    confidence: high
+  part_description_en:  {source: "Accessory Description (EN)",   cleaned: accessory_description_en,    method: known_source_column_names,       confidence: high}
+  part_description_fr:  {source: "Accessory Description (FR)",   cleaned: accessory_description_fr,    method: known_source_column_names,       confidence: high}
+  msrp:                 {source: "Suggested Base Retail Price",  cleaned: suggested_base_retail_price, method: detect_by_keyword, confidence: medium}
+  dealer_cost:          {source: "Dealer \nCost",                cleaned: dealer_cost,                 method: known_source_column_names,       confidence: high}
+  labour_hours:         {source: "Suggested Labour Hours",       cleaned: suggested_labour_hours,      method: detect_by_keyword, confidence: medium}
+  labour_rate:          {source: null}                           # optional; not in file
+  comments_en:          {source: "Comments/Notes (EN)",          cleaned: comments_notes_en,           method: known_source_column_names,       confidence: high}
+  comments_fr:          {source: "Commentaire / Remarques (FR)", cleaned: commentaire_remarques_fr,    method: detect_by_keyword, confidence: medium}
+
+  unmapped_columns:
+    - "Accessory \nCategory (EN)"
+    - "Accessory Group (EN)"
+    - "Accessory \nCategory (FR)"
+    - "Accessory Group (FR)"
+    - "PKG Code"                 # bundles, 689 rows (E3)
+    - "New Part SOS"
+    - "Outgoing Part Flag"       # 123 rows (E1)
+    - "Sell Down Flag"
+    - "New or Updated Part"      # 65 rows (E2)
+    - "Focus List"
+    - "MOS"
+    - "Rolling 12"
+
+  ambiguous_columns: []
+
+# ----------------------------------------------------------------------------
+# COVERAGE (sheet 4). Elements not listed: not measured by hand yet.
+# ----------------------------------------------------------------------------
+completeness:
+  labour_hours:        {blank_rows: 310, of: 2462, completeness_pct: 87.4,  status: fail}      # A1
+  part_description_fr: {blank_rows: 1,   of: 2462, completeness_pct: 99.96, status: warning}   # B3
+  trim_level:          {blank_rows: 8,   of: 2462, completeness_pct: 99.7,  status: warning}   # A4 orphaned records
+  part_number:         {placeholder_rows: 5, status: warning}                              # A5: TBD counts as empty
+
+# ----------------------------------------------------------------------------
+# ISSUES (sheet 6): expected issue register
+# ----------------------------------------------------------------------------
+issues:
+  - {issue_type: completeness_below_minimum,  severity: high,   element: labour_hours,        rows: 310,         finding: A1}
+  - {issue_type: conflicting_values_for_part_number,      severity: high,   element: labour_hours,        parts: 29,         finding: A2}
+  - {issue_type: conflicting_values_for_part_number,      severity: high,   element: part_description_en, parts: 45,         finding: B1}
+  - {issue_type: invalid_format,          severity: high,   element: part_number,         parts: 5,          finding: A7, note: "if they break the pattern; to verify"}
+  - {issue_type: completeness_below_target,   severity: medium, element: part_description_fr, rows: 1,           finding: B3}
+  - {issue_type: completeness_below_target,   severity: medium, element: trim_level,          rows: 8,           finding: A4}
+  - {issue_type: completeness_below_target,   severity: medium, element: part_number,         rows: 5,           finding: A5}
+  - {issue_type: placeholder_value,       severity: medium, element: part_number,         rows: 5,           finding: A5}
+  - {issue_type: year_range_reversed,     severity: medium, element: model_year,          rows: 1,           finding: A8}
+  - {issue_type: repeated_value_in_row,   severity: medium, element: trim_level,          rows: 3,           finding: A10}
+  - {issue_type: duplicate_record,        severity: medium, element: null,                rows: 2,           finding: A11}
+  - {issue_type: column_match_needs_confirmation,        severity: info,   element: msrp}
+  - {issue_type: column_match_needs_confirmation,        severity: info,   element: labour_hours}
+  - {issue_type: column_match_needs_confirmation,        severity: info,   element: comments_fr}
+  - {issue_type: optional_column_missing, severity: info,   element: labour_rate}
+
+# Expected NOT to be raised
+not_raised:
+  - {issue_type: value_out_of_range, element: labour_hours, finding: A3, reason: "4.0 h is valid; limits must allow it"}
+  - {issue_type: invalid_number,     element: part_number,  finding: A6, reason: "prevented: all columns read as text"}
+
+# ----------------------------------------------------------------------------
+# TRANSFORMATIONS (sheet 8)
+# ----------------------------------------------------------------------------
+transformations_required:
+  - {transformation: expand_year_ranges,       triggered_by: year_from_year_to}
+  - {transformation: expand_trim_columns,      triggered_by: multiple_trim_columns}
+  - {transformation: generate_atomic_fitments, triggered_by: aggregated}
+  - {transformation: normalize_currency,       triggered_by: [msrp, dealer_cost]}
+  - {transformation: normalize_numeric,        triggered_by: labour_hours}
+
+# ----------------------------------------------------------------------------
+# READINESS (sheet 1)
+# No critical issue; high issues present -> ready_with_conditions
+# ----------------------------------------------------------------------------
+integration_readiness_decision: ready_with_conditions
+deciding_issues: [completeness_below_minimum, conflicting_values_for_part_number, invalid_format]
+
+# ----------------------------------------------------------------------------
+# KIA FINDINGS NOT COVERED BY THIS VERSION
+# ----------------------------------------------------------------------------
+not_covered:
+  reference_data_later: [A9, C1, C2, C3, F1, F2, F3, F4, F5]   # model / trim / catalogue matching
+  out_of_scope: [B2, B4, B5, D1, E1, E2, E3, E6, E7, E8, E9]    # Kia rules R-13, R-14, section 10
+  now_handled_by_spec: [E4, E5]                                  # blank_values in assessment_process.yaml intake

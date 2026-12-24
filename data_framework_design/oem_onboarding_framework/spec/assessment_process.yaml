@@ -1,0 +1,192 @@
+# ============================================================================
+# ASSESSMENT PROCESS: how an assessment runs. Same for every OEM.
+#
+# SECTIONS
+#   intake                           reading the file; values that count as blank or placeholder
+#   validation_gates                 minimum conditions to go on (accy_v2 upstream.yaml name)
+#   source_column_matching           how a source header is matched to a data element
+#   column_match_confidence_levels   high / medium / low
+#   profiling                        what is profiled (metrics: assessment_rules.yaml)
+#   assessment_workflow              the steps, in order, and the issue types each step raises
+#   integration_readiness_decision   how the result is decided from issue severity levels
+#   assessment_report_layout         the assessment workbook: sheets and columns
+#
+# OEM settings (sheet, header row, extra source column names): oem_settings/<oem>.yaml
+# Values marked "TO CONFIRM" are placeholders.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# INTAKE
+# ----------------------------------------------------------------------------
+intake:
+
+  supported_file_types: [xlsx, csv]
+
+  sheet: set_by_analyst           # oem_settings/<oem>.yaml
+
+  header_row: 1                   # default; oem_settings/<oem>.yaml can override
+
+  read_all_as_text: true          # part numbers never read as numbers (Kia R-01, A6)
+
+  record_excel_row: true          # every record keeps its source row number, for evidence
+
+  blank_values: ["", " ", "#N/A", "N/A", "n/a", "-", "nan", "NULL"]   # count as empty (Kia E4, E5)
+
+  placeholder_values: [TBD, TBA, "To be determined"]   # count as empty for completeness, and raise placeholder_value (Kia A5, R-09)
+
+# ----------------------------------------------------------------------------
+# VALIDATION GATES (accy_v2 upstream.yaml: validation_gates)
+# ----------------------------------------------------------------------------
+validation_gates:
+
+  column_detection_threshold: 0.5   # TO CONFIRM: share of required elements found on the header row;
+                                    # below it -> header_row_not_found
+  minimum_data_rows: 1              # below it -> too_few_rows
+
+# ----------------------------------------------------------------------------
+# SOURCE COLUMN MATCHING
+# Uses known_source_column_names / detect_by_keyword / column_pattern from data_elements.yaml,
+# plus the OEM's extra column names (oem_settings/<oem>.yaml).
+# ----------------------------------------------------------------------------
+source_column_matching:
+
+  clean_header:
+    # "Part\nNumber" -> part_number ; "Accessory Description (EN)" -> accessory_description_en
+    - lowercase
+    - non_alphanumeric_to_underscore
+    - collapse_repeated_underscores
+    - strip_leading_trailing_underscores
+
+  match_order:
+    - known_source_column_names                 # -> confidence: high
+    - detect_by_keyword           # -> confidence: medium
+
+  word_match: true                # keywords match whole words between underscores.
+                                  # NOTE: accy_v2 column_mapper matches substrings; to align later.
+  must_not_have_wins: true        # a header with a must_not_have word never matches the element
+  ambiguous: flag                 # two columns for one single-column element -> ambiguous_column
+
+# ----------------------------------------------------------------------------
+# COLUMN MATCH CONFIDENCE LEVELS
+# ----------------------------------------------------------------------------
+column_match_confidence_levels:
+
+  high:
+    description: Exact column name.
+    examples: ["model_year -> Model Year", "part_number -> Part Number"]
+
+  medium:
+    description: Keyword match, or a name listed as names_needing_confirmation. Raises column_match_needs_confirmation.
+    examples: ["package -> Trim Level", "grade -> Trim Level"]
+
+  low:
+    description: Ambiguous; flagged, never chosen automatically.
+
+# ----------------------------------------------------------------------------
+# PROFILING
+# Mapped columns: the metrics of their element's data type (assessment_rules.yaml data_types).
+# Unmapped columns: the metrics below, so hidden fields can be spotted.
+# ----------------------------------------------------------------------------
+profiling:
+
+  profile_all_columns: true
+
+  every_column_metrics: [fill_pct, blank_count, placeholder_count]
+
+  unmapped_column_metrics: [inferred_type, fill_pct, distinct_count, top_values, value_shapes]
+
+# ----------------------------------------------------------------------------
+# ASSESSMENT WORKFLOW
+# Columns are mapped before the source record structure is identified: it depends
+# on which source column layouts (data_elements.yaml source_column_layouts) were found.
+# ----------------------------------------------------------------------------
+assessment_workflow:
+  - read_sheet:                     # intake; validation gates
+      raises_issue_types: [unsupported_file_structure, header_row_not_found, too_few_rows]
+  - map_source_columns:             # source_column_matching
+      raises_issue_types: [missing_required_column, ambiguous_column, optional_column_missing, column_match_needs_confirmation]
+  - identify_source_record_structure   # from the source column layouts found
+  - profile_columns                 # profiling
+  - calculate_field_completeness        # completeness issues
+  - apply_value_and_row_data_quality_rules
+  - normalize_to_canonical_model    # transformations
+  - apply_dataset_level_data_quality_rules   # across rows, after expansion
+  - build_issue_register
+  - decide_readiness
+  - write_reports
+
+# ----------------------------------------------------------------------------
+# INTEGRATION READINESS DECISION
+# Decided from the severity levels of the issues found (assessment_rules.yaml issue_severity_levels).
+# ----------------------------------------------------------------------------
+integration_readiness_decision:
+
+  rule:
+    - if: any issue with severity critical
+      result: not_ready
+    - if: any issue with severity high
+      result: ready_with_conditions
+    - else: ready
+
+  results:
+    ready:                 {description: Engineering can proceed.}
+    ready_with_conditions: {description: Engineering can proceed with documented fixes or decisions.}
+    not_ready:             {description: Integration should not proceed until issues are resolved.}
+
+# ----------------------------------------------------------------------------
+# ASSESSMENT REPORT LAYOUT
+# One workbook per assessment: assessment_results/<oem>/<date>/assessment.xlsx
+# ----------------------------------------------------------------------------
+assessment_report_layout:
+
+  file: assessment_results/<oem>/<date>/assessment.xlsx
+
+  sheets:
+
+    summary:
+      order: 1
+      reader: team
+      purpose: The decision and why.
+      columns: [integration_readiness_decision, deciding_issues, data_element_category, category_score, data_quality_dimension, dimension_score, critical_count, high_count, medium_count, info_count]
+
+    intake:
+      order: 2
+      reader: analyst
+      purpose: What was read.
+      columns: [source_file, sheet, header_row, header_check, data_rows, columns, source_record_structure]
+
+    mapping:
+      order: 3
+      reader: analyst
+      purpose: Where each data element was found; unmapped and ambiguous columns below.
+      columns: [data_element, required, source_column, cleaned_header, match_method, confidence, status]
+
+    completeness:
+      order: 4
+      reader: team
+      purpose: How complete each data element is.
+      columns: [data_element, data_element_category, required, filled, total, completeness_pct, target_pct, minimum_pct, status]
+
+    profile:
+      order: 5
+      reader: analyst
+      purpose: What every column holds, mapped or not.
+      columns: [source_column, data_element, data_type, data_profiling_metric, value]
+
+    issues:
+      order: 6
+      reader: team
+      purpose: The issue register; one line per issue found.
+      columns: [issue_id, issue_type, severity, data_quality_dimension, data_element, data_quality_rule, rows_affected, rows_pct, example_excel_rows, example_values, suggested_action]
+
+    issue_rows:
+      order: 7
+      reader: evidence
+      purpose: One line per affected row (same fields as accy_v2 DQLogger records).
+      columns: [issue_id, excel_row, data_element, value, record_snapshot]
+
+    transformations:
+      order: 8
+      reader: engineering
+      purpose: What normalization the build needs.
+      columns: [transformation, triggered_by, rows_affected]

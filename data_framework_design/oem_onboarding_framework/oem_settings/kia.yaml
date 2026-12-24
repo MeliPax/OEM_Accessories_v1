@@ -1,0 +1,20 @@
+# ============================================================================
+# OEM SETTINGS - KIA
+#
+# What the analyst sets for Kia. Expected results of the first assessment:
+# assessment_results/kia/expected_assessment_results.yaml
+# ============================================================================
+
+oem: kia
+
+intake:
+  source_file: source_code/KIA/datasets/KIA 202604 Accessories Application Chart.xlsx
+  file_type: xlsx
+  sheet: Accy List               # the workbook has 16 sheets
+  header_row: 1
+
+# None needed: the shared column names find every element.
+# Caveat: they were drafted while looking at Kia; Mazda is the real test.
+extra_known_source_column_names: {}
+
+rule_parameter_overrides: {}

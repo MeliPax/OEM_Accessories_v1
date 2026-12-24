@@ -1,0 +1,298 @@
+# ============================================================================
+# DATA ELEMENTS: what data we need from every OEM file
+#
+# SECTIONS (each entry has a key; other sections and files point to it by key)
+#   data_element_categories  key: category      groups data elements for reporting
+#   canonical_data_model     the target record after normalization
+#   data_elements            key: data element  one entry per business field we need;
+#                            source_column_layouts nested under the element they belong to
+#
+# FIELDS OF A DATA ELEMENT
+#   display_name, description
+#   category                        -> data_element_categories (this file)
+#   required                        true: column missing = critical, cannot proceed
+#                                   false: column missing = reported only
+#   completeness_threshold          -> assessment_rules.yaml completeness_thresholds
+#   expected_data_type              -> assessment_rules.yaml data_types (brings default rules)
+#   additional_data_quality_rules   -> assessment_rules.yaml data_quality_rules (extra rules only)
+#   rule_parameter_overrides        -> assessment_rules.yaml data_quality_rules params
+#   transformations                 -> assessment_rules.yaml transformation_rules
+#
+# DATA QUALITY RULES A DATA ELEMENT GETS
+#   every data element              meets_completeness_threshold
+#   required: true                  required_column_is_present
+#   expected_data_type              that type's default_data_quality_rules
+#   additional_data_quality_rules   extra rules for this element (or layout) only
+#
+# FINDING THE SOURCE COLUMN (matching rules: assessment_process.yaml source_column_matching)
+#   known_source_column_names   cleaned header equals one of these       -> confidence high
+#   detect_by_keyword           words in the cleaned header (accy_v2 name) -> confidence medium
+#     must_have                   all of these
+#     must_have_one_of            at least one of these (empty = no condition)
+#     must_not_have               none of these
+#   names_needing_confirmation  known names the analyst must confirm
+#   column_pattern              regex on the cleaned header, for multi-column layouts
+#
+# source_column_layouts: only for elements that can arrive in more than one layout
+# (e.g. one year column, or a from/to pair). Each layout has its own column matching,
+# source_record_structure and transformations.
+#
+# TO ADD A DATA ELEMENT: add an entry under data_elements.
+# TO ADD A SOURCE COLUMN NAME: add it to known_source_column_names. Names used by one
+# OEM only go in oem_settings/<oem>.yaml first; move them here once they prove general.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# DATA ELEMENT CATEGORIES (reporting and scorecards)
+# ----------------------------------------------------------------------------
+data_element_categories:
+
+  accessory:
+    description: Accessory identification
+
+  fitment:
+    description: Vehicle fitment information
+
+  pricing:
+    description: Pricing and installation information
+
+  comments:
+    description: Installation notes and comments
+
+# ----------------------------------------------------------------------------
+# CANONICAL DATA MODEL (target record after normalization)
+# Its fields are the data elements below; required / optional comes from each element.
+# ----------------------------------------------------------------------------
+canonical_data_model:
+
+  grain: accessory_fitment
+
+  description: >
+    One record represents one accessory applied
+    to one model year and one trim.
+
+  uniqueness_key: [part_number, model_year, model_name, trim_level]
+
+  dataset_level_data_quality_rules: [is_unique_by_canonical_key]                    # Kia A11
+
+# ----------------------------------------------------------------------------
+# DATA ELEMENTS
+# ----------------------------------------------------------------------------
+data_elements:
+
+  # ------------------------------------------------------------ accessory
+  part_number:
+    display_name: Part Number
+    description: Unique identifier assigned to an accessory.
+    category: accessory
+    required: true
+    completeness_threshold: mandatory
+    expected_data_type: identifier
+    known_source_column_names: [part_number, part_no, part, pn, accessory_number, accessory_id, sku, no_de_piece]
+    detect_by_keyword:
+      must_have: [part, number]
+      must_have_one_of: []
+      must_not_have: []
+    rule_parameter_overrides:
+      matches_required_format: {pattern: '^[A-Za-z0-9_-]+$'}   # Kia R-01; value never changed (R-01a)
+
+  part_description_en:
+    display_name: Part Description EN
+    description: English accessory description.
+    category: accessory
+    required: true
+    completeness_threshold: mandatory
+    expected_data_type: text
+    known_source_column_names: [part_description_en, description_en, english_description, accessory_description_en, description]
+    detect_by_keyword:
+      must_have: [description, en]
+      must_have_one_of: []
+      must_not_have: [fr, french, francais]
+    additional_data_quality_rules: [is_consistent_for_each_part_number]            # Kia B1
+
+  part_description_fr:
+    display_name: Part Description FR
+    description: French accessory description.
+    category: accessory
+    required: true
+    completeness_threshold: mandatory
+    expected_data_type: text
+    known_source_column_names: [part_description_fr, description_fr, french_description, accessory_description_fr]
+    detect_by_keyword:
+      must_have: [description, fr]
+      must_have_one_of: []
+      must_not_have: [en, english]
+    additional_data_quality_rules: [is_consistent_for_each_part_number]
+
+  # ------------------------------------------------------------ fitment
+  model_year:
+    display_name: Model Year
+    description: Vehicle model year associated with the accessory.
+    category: fitment
+    required: true
+    completeness_threshold: mandatory
+    expected_data_type: year
+    source_column_layouts:
+
+      single_year:
+        description: One column, one year per row.
+        known_source_column_names: [model_year, year, vehicle_year, my]
+        source_record_structure: atomic
+        transformations: []
+
+      year_range:
+        description: One column holding a range, e.g. "2020-2025".
+        known_source_column_names: [year_range, model_years, years]
+        source_record_structure: aggregated
+        transformations: [expand_year_ranges]
+
+      year_from_year_to:
+        description: Two columns, first and last year. Both must be found.
+        columns:
+          from:
+            known_source_column_names: [model_year_from, my_from, year_from, start_year]
+            detect_by_keyword:
+              must_have: [year, from]
+              must_have_one_of: []
+              must_not_have: []
+          to:
+            known_source_column_names: [model_year_to, my_to, year_to, end_year]
+            detect_by_keyword:
+              must_have: [year, to]
+              must_have_one_of: []
+              must_not_have: []
+        additional_data_quality_rules: [year_from_is_not_after_year_to]                 # Kia A8
+        source_record_structure: aggregated
+        transformations: [expand_year_ranges]
+
+  model_name:
+    display_name: Model Name
+    description: Vehicle model associated with the accessory.
+    category: fitment
+    required: true
+    completeness_threshold: mandatory
+    expected_data_type: text
+    known_source_column_names: [model, model_name, vehicle_model, vehicle]
+    detect_by_keyword:
+      must_have: [model]
+      must_have_one_of: []
+      must_not_have: [year, my, code]   # keeps "Model Year From" and "Model with Model Code" out
+
+  trim_level:
+    display_name: Trim Level
+    description: Vehicle trim associated with the accessory.
+    category: fitment
+    required: true
+    completeness_threshold: mandatory   # a row counts as covered if any trim column has a value
+    expected_data_type: text
+    source_column_layouts:
+
+      single_trim_column:
+        description: One column, one trim per row.
+        known_source_column_names: [trim, trim_level, vehicle_trim, grade, package]
+        names_needing_confirmation: [grade, package]
+        source_record_structure: atomic
+        transformations: []
+
+      multiple_trim_columns:
+        description: Several columns (Trim 1, Trim 2, ...), one trim each.
+        column_pattern: '^trim_\d+$'                 # accy_v2: trim_table.column_pattern
+        additional_data_quality_rules: [has_no_repeated_value_within_row]          # Kia A10
+        source_record_structure: aggregated
+        transformations: [expand_trim_columns]
+
+  # ------------------------------------------------------------ pricing
+  msrp:
+    display_name: MSRP
+    description: Manufacturer Suggested Retail Price.
+    category: pricing
+    required: true
+    completeness_threshold: mandatory
+    expected_data_type: decimal
+    known_source_column_names: [msrp, retail_price, list_price, price, suggested_retail_price]
+    detect_by_keyword:
+      must_have: []
+      must_have_one_of: [msrp, retail]
+      must_not_have: [original, previous, difference, dealer, net, cost]
+    additional_data_quality_rules: [is_consistent_for_each_part_number]
+    rule_parameter_overrides:
+      is_within_allowed_range: {min: 0, max: null}            # max TO CONFIRM (Kia R-05)
+    transformations: [normalize_currency]
+
+  dealer_cost:
+    display_name: Dealer Cost
+    description: Price the dealer pays for the accessory.
+    category: pricing
+    required: false
+    completeness_threshold: optional
+    expected_data_type: decimal
+    known_source_column_names: [dealer_cost, dealer_net, dnet, net_price]
+    detect_by_keyword:
+      must_have: [dealer]
+      must_have_one_of: [cost, net]
+      must_not_have: [original, previous, difference]
+    additional_data_quality_rules: [is_not_greater_than_other_field]
+    rule_parameter_overrides:
+      is_within_allowed_range: {min: 0, max: null}            # max TO CONFIRM
+      is_not_greater_than_other_field: {other: msrp}                # Kia R-05 question: dealer cost <= MSRP?
+    transformations: [normalize_currency]
+
+  labour_hours:
+    display_name: Labour Hours
+    description: Estimated installation labour hours.
+    category: pricing
+    required: true
+    completeness_threshold: mandatory
+    expected_data_type: decimal
+    known_source_column_names: [labour_hours, labor_hours, install_hours, install_time, installation_time, hours]
+    detect_by_keyword:
+      must_have: [hours]
+      must_have_one_of: [labour, labor, install]
+      must_not_have: [rate, taux]
+    additional_data_quality_rules: [is_consistent_for_each_part_number]            # Kia A2
+    rule_parameter_overrides:
+      is_within_allowed_range: {min: 0, max: null}            # max TO CONFIRM; 4.0 must pass (Kia A3)
+    transformations: [normalize_numeric]
+
+  labour_rate:
+    display_name: Labour Rate
+    description: Installation labour rate.
+    category: pricing
+    required: false               # most OEM files don't have it
+    completeness_threshold: optional
+    expected_data_type: decimal
+    known_source_column_names: [labour_rate, labor_rate]
+    detect_by_keyword:
+      must_have: [rate]
+      must_have_one_of: [labour, labor]
+      must_not_have: []
+    rule_parameter_overrides:
+      is_within_allowed_range: {min: 0, max: null}
+    transformations: [normalize_currency]
+
+  # ------------------------------------------------------------ comments
+  comments_en:
+    display_name: Comments EN
+    description: English installation notes.
+    category: comments
+    required: true
+    completeness_threshold: comments
+    expected_data_type: text
+    known_source_column_names: [comments_en, notes_en, installation_notes_en, comments_notes_en, comments, notes, remarks]
+    detect_by_keyword:
+      must_have: [en]
+      must_have_one_of: [comments, comment, notes, remarks]
+      must_not_have: [fr, commentaire, remarques]
+
+  comments_fr:
+    display_name: Comments FR
+    description: French installation notes.
+    category: comments
+    required: true
+    completeness_threshold: comments
+    expected_data_type: text
+    known_source_column_names: [comments_fr, notes_fr, installation_notes_fr, commentaire, commentaires, remarques]
+    detect_by_keyword:
+      must_have: []
+      must_have_one_of: [commentaire, commentaires, remarques]
+      must_not_have: [en, english]

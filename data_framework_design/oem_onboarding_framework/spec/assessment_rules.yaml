@@ -1,0 +1,441 @@
+# ============================================================================
+# ASSESSMENT RULES: how the data is judged
+#
+# SECTIONS (each entry has a key; data_elements.yaml and assessment_process.yaml point to it by key)
+#   completeness_thresholds    key: threshold set  minimum and target % of rows with a value
+#   completeness_statuses      key: status         pass / warning / fail against a threshold set
+#   issue_severity_levels      key: severity       effect of an issue on the readiness decision
+#   data_quality_issue_types   key: issue type     every problem the assessment can report
+#   data_quality_dimensions    key: dimension      industry dimensions used to group rules and scores
+#   data_types                 key: data type      default data quality rules and profiling per type
+#   data_quality_rules         key: rule           what good data looks like; the issue type it raises
+#   data_profiling_metrics     key: metric         what profiling measures
+#   transformation_rules       key: rule           normalization the build will need
+#   source_record_structures   key: structure      atomic / aggregated source records
+#
+# HOW A RESULT IS REACHED
+#   data quality rule fails -> raises an issue type -> which has a severity level
+#   -> severity levels of all issues -> integration readiness decision (assessment_process.yaml)
+#
+# WHERE TO CHANGE
+#   a completeness threshold        -> completeness_thresholds
+#   how serious an issue is         -> the issue type's severity
+#   a rule's default limits         -> the rule's params
+#                                      (one element: data_elements.yaml rule_parameter_overrides;
+#                                       one OEM: oem_settings/<oem>.yaml rule_parameter_overrides)
+# Values marked "TO CONFIRM" are placeholders.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# COMPLETENESS THRESHOLDS
+# Completeness = % of source rows with a value, measured at intake.
+# Blank and placeholder values count as empty (assessment_process.yaml intake).
+# ----------------------------------------------------------------------------
+completeness_thresholds:
+
+  mandatory:
+    target_pct: 100
+    minimum_pct: 95               # decided 2026-12-04
+
+  comments:
+    target_pct: 40
+    minimum_pct: 40
+
+  optional:
+    target_pct: 100
+    minimum_pct: 0                # measured and reported, never fails
+
+completeness_statuses:
+
+  pass:
+    rule: completeness >= target_pct
+    description: Meets all minimum requirements
+
+  warning:
+    rule: minimum_pct <= completeness < target_pct
+    description: Meets minimum requirements but below target
+
+  fail:
+    rule: completeness < minimum_pct
+    description: Does not meet minimum requirements
+
+# ----------------------------------------------------------------------------
+# ISSUE SEVERITY LEVELS
+# Readiness decision: any critical -> not_ready; else any high -> ready_with_conditions; else ready
+# ----------------------------------------------------------------------------
+issue_severity_levels:
+
+  critical:
+    effect: not_ready
+    description: Integration cannot proceed until fixed.
+
+  high:
+    effect: ready_with_conditions
+    description: Can proceed only with a documented fix or decision.
+
+  medium:
+    effect: report
+    description: Reported; handled during the build.
+
+  info:
+    effect: report
+    description: For awareness.
+
+# ----------------------------------------------------------------------------
+# DATA QUALITY ISSUE TYPES
+# stage: where in the workflow it's raised (assessment_process.yaml assessment_workflow)
+# Names follow accy_v2 DQ rule names where one exists.
+# ----------------------------------------------------------------------------
+data_quality_issue_types:
+
+  # intake / mapping
+  unsupported_file_structure:
+    stage: intake
+    severity: critical
+    description: File type or sheet can't be read.
+    suggested_action: Ask the provider for xlsx or csv.
+
+  header_row_not_found:
+    stage: intake
+    severity: critical
+    description: Row 1 matches too few required elements (validation gate).
+    suggested_action: Analyst sets the header row in oem_settings/<oem>.yaml.
+
+  too_few_rows:
+    stage: intake
+    severity: critical
+    description: Fewer data rows than the minimum (validation gate).
+    suggested_action: Check the sheet choice with the analyst.
+
+  missing_required_column:
+    stage: mapping
+    severity: critical
+    description: A required element has no column.
+    suggested_action: Add a column name for this OEM, or ask the provider for the data.
+
+  ambiguous_column:
+    stage: mapping
+    severity: high
+    description: More than one column matches a single-column element.
+    suggested_action: Analyst picks the column; add the other name to must_not_have.
+
+  optional_column_missing:
+    stage: mapping
+    severity: info
+    description: An optional element has no column.
+    suggested_action: None needed.
+
+  column_match_needs_confirmation:
+    stage: mapping
+    severity: info
+    description: Column found by keyword or a medium-confidence name.
+    suggested_action: Analyst confirms; add the header to known_source_column_names.
+
+  # completeness
+  completeness_below_minimum:
+    stage: completeness
+    severity: high
+    description: Completeness below the profile's minimum.
+    suggested_action: Decide to fill from other records or return the file to the provider.
+
+  completeness_below_target:
+    stage: completeness
+    severity: medium
+    description: Completeness between minimum and target.
+    suggested_action: List the rows; fix during the build.
+
+  # quality
+  invalid_number:
+    stage: quality
+    severity: high
+    description: Value can't be read as a number.
+    suggested_action: Ask the provider or fix in transformation.
+
+  value_out_of_range:
+    stage: quality
+    severity: high
+    description: Number outside the configured limits.
+    suggested_action: Confirm with the provider.
+
+  invalid_model_year:
+    stage: quality
+    severity: high
+    description: Value isn't a valid model year.
+    suggested_action: Confirm with the provider.
+
+  invalid_format:
+    stage: quality
+    severity: high
+    description: Value doesn't match the required pattern.
+    suggested_action: Report; part numbers are never changed.
+
+  placeholder_value:
+    stage: quality
+    severity: medium
+    description: Value is a placeholder (e.g. TBD).
+    suggested_action: Treat as a warning record (Kia R-09).
+
+  meaningless_text:
+    stage: quality
+    severity: medium
+    description: Text holds only spaces or punctuation.
+    suggested_action: Treat as blank.
+
+  year_range_reversed:
+    stage: quality
+    severity: medium
+    description: First year is after last year.
+    suggested_action: Swap and log the change (Kia R-06).
+
+  repeated_value_in_row:
+    stage: quality
+    severity: medium
+    description: Same value in two columns of one row (e.g. a trim listed twice).
+    suggested_action: Remove the repeat before expanding (Kia R-10).
+
+  value_relation_broken:
+    stage: quality
+    severity: medium
+    description: Two values in a row break a rule between them (e.g. dealer cost > MSRP).
+    suggested_action: Confirm with the provider.
+
+  duplicate_record:
+    stage: quality
+    severity: medium
+    description: Two records with the same uniqueness key.
+    suggested_action: Remove repeats (Kia R-11).
+
+  conflicting_values_for_part_number:
+    stage: quality
+    severity: high
+    description: Same part number with different values across rows.
+    suggested_action: Decide which value wins, or ask the provider.
+
+# ----------------------------------------------------------------------------
+# DATA QUALITY DIMENSIONS (DAMA-DMBOK)
+# Each data quality rule belongs to one dimension; scores are reported by dimension.
+# ----------------------------------------------------------------------------
+data_quality_dimensions:
+
+  completeness:
+    description: The data that should be there is there.
+
+  validity:
+    description: Values have the right type, format and range.
+
+  uniqueness:
+    description: Nothing is recorded more than once.
+
+  consistency:
+    description: Related values agree, within a row and across rows.
+
+# ----------------------------------------------------------------------------
+# DATA TYPES
+# base_type: the accy_v2 expected_data_type value (string / integer / float)
+# ----------------------------------------------------------------------------
+data_types:
+
+  identifier:
+    base_type: string
+    default_data_quality_rules: [is_not_placeholder_value, matches_required_format]
+    profiling: [fill_pct, distinct_count, duplicate_count, top_values, length_min_max, value_shapes]
+
+  text:
+    base_type: string
+    default_data_quality_rules: [is_not_placeholder_value, contains_meaningful_text]
+    profiling: [fill_pct, distinct_count, top_values, length_min_max]
+
+  integer:
+    base_type: integer
+    default_data_quality_rules: [is_numeric, is_within_allowed_range]
+    profiling: [fill_pct, distinct_count, top_values, min, max]
+
+  decimal:
+    base_type: float
+    default_data_quality_rules: [is_numeric, is_within_allowed_range]
+    profiling: [fill_pct, distinct_count, top_values, min, max, mean, decimals_used]
+
+  year:
+    base_type: integer
+    default_data_quality_rules: [is_valid_model_year]
+    profiling: [fill_pct, distinct_count, top_values, min, max]
+
+# ----------------------------------------------------------------------------
+# DATA QUALITY RULES
+# Named as what good data looks like; each raises an issue type when it fails.
+# scope:   value (one cell) | row (cells in one row) | across_rows | column
+# Value rules run on non-blank values only; blanks are measured by completeness.
+# params:  defaults; null = not set (a rule whose needed param is unset is skipped)
+# enforce: false = rule defined but not applied
+# ----------------------------------------------------------------------------
+data_quality_rules:
+
+  required_column_is_present:
+    description: The data element's column is found in the source file.
+    data_quality_dimension: completeness
+    scope: column
+    raises_issue_type: missing_required_column
+    enforce: true
+
+  meets_completeness_threshold:
+    description: Share of rows with a value meets the element's completeness threshold.
+    data_quality_dimension: completeness
+    scope: column
+    raises_issue_type_by_status: {fail: completeness_below_minimum, warning: completeness_below_target}
+    enforce: true
+
+  is_numeric:
+    description: Value can be converted to a number (after normalize_numeric / normalize_currency).
+    data_quality_dimension: validity
+    scope: value
+    raises_issue_type: invalid_number
+    enforce: true
+
+  is_within_allowed_range:
+    description: Number within the limits.
+    data_quality_dimension: validity
+    scope: value
+    raises_issue_type: value_out_of_range
+    params: {min: null, max: null}
+    enforce: true
+
+  is_valid_model_year:
+    description: Value is a whole-number model year within the limits.
+    data_quality_dimension: validity
+    scope: value
+    raises_issue_type: invalid_model_year
+    params: {earliest: null, latest: current_year + 2}   # TO CONFIRM (Kia R-05)
+    examples:
+      valid: [2025, 2018, 2030]
+      invalid: [Current, Future, TBD]
+    enforce: true
+
+  contains_meaningful_text:
+    description: Text holds more than spaces or punctuation.
+    data_quality_dimension: validity
+    scope: value
+    raises_issue_type: meaningless_text
+    enforce: true
+
+  matches_required_format:
+    description: Value matches the pattern.
+    data_quality_dimension: validity
+    scope: value
+    raises_issue_type: invalid_format
+    params: {pattern: null}
+    enforce: true
+
+  is_not_placeholder_value:
+    description: Value is one of the placeholder values (assessment_process.yaml intake).
+    data_quality_dimension: completeness
+    scope: value
+    raises_issue_type: placeholder_value
+    enforce: true
+
+  year_from_is_not_after_year_to:
+    description: First year is on or before the last year.
+    data_quality_dimension: consistency
+    scope: row
+    raises_issue_type: year_range_reversed
+    enforce: true
+
+  has_no_repeated_value_within_row:
+    description: The same value doesn't appear twice across the element's columns in one row.
+    data_quality_dimension: uniqueness
+    scope: row
+    raises_issue_type: repeated_value_in_row
+    enforce: true
+
+  is_not_greater_than_other_field:
+    description: Value is not greater than another element's value in the same row.
+    data_quality_dimension: consistency
+    scope: row
+    raises_issue_type: value_relation_broken
+    params: {other: null}
+    enforce: false                # TO CONFIRM (Kia R-05 question)
+
+  is_unique_by_canonical_key:
+    description: No two records share the canonical uniqueness key (checked after expansion).
+    data_quality_dimension: uniqueness
+    scope: across_rows
+    raises_issue_type: duplicate_record
+    enforce: true
+
+  is_consistent_for_each_part_number:
+    description: All rows of a part number carry the same value for this element.
+    data_quality_dimension: consistency
+    scope: across_rows
+    raises_issue_type: conflicting_values_for_part_number
+    params: {group_by: part_number}
+    enforce: true
+
+# ----------------------------------------------------------------------------
+# DATA PROFILING METRICS
+# applies_to: base types (any = all)
+# ----------------------------------------------------------------------------
+data_profiling_metrics:
+
+  inferred_type:     {applies_to: [any],             description: Type the values look like (for unmapped columns).}
+  fill_pct:          {applies_to: [any],             description: "% of rows with a value (blank and placeholder values count as empty)."}
+  blank_count:       {applies_to: [any],             description: Rows with a blank value.}
+  placeholder_count: {applies_to: [any],             description: Rows with a placeholder value.}
+  distinct_count:    {applies_to: [any],             description: Number of different values.}
+  duplicate_count:   {applies_to: [string],          description: Values that appear more than once.}
+  top_values:        {applies_to: [any],             description: Most frequent values with counts., params: {n: 5}}
+  min:               {applies_to: [integer, float],  description: Smallest value.}
+  max:               {applies_to: [integer, float],  description: Largest value.}
+  mean:              {applies_to: [float],           description: Average value.}
+  decimals_used:     {applies_to: [float],           description: Most decimal places seen.}
+  length_min_max:    {applies_to: [string],          description: Shortest and longest value.}
+  value_shapes:      {applies_to: [string],          description: "Value patterns with counts (letters -> A, digits -> 9), e.g. AAA99AA999."}
+
+# ----------------------------------------------------------------------------
+# TRANSFORMATION RULES
+# ----------------------------------------------------------------------------
+transformation_rules:
+
+  expand_year_ranges:
+    description: >
+      Converts year ranges (one "2020-2022" column, or a from/to column pair)
+      into individual years.
+    example:
+      input: 2020-2022
+      output: [2020, 2021, 2022]
+
+  expand_trim_columns:
+    description: Converts multiple trim columns into normalized records.
+    example:
+      input: {trim_1: EX, trim_2: LX, trim_3: Sport}
+
+  normalize_currency:
+    description: Removes currency symbols and formatting.
+    example:
+      input: "$199.99"
+      output: 199.99
+
+  normalize_numeric:
+    description: Converts numeric text values into numeric format.
+    example:
+      input: "2.5"
+      output: 2.5
+
+  generate_atomic_fitments:
+    description: Produces canonical fitment records from aggregated source structures.
+
+# ----------------------------------------------------------------------------
+# SOURCE RECORD STRUCTURES
+# Which layouts make a file aggregated is set on each source column layout (data_elements.yaml).
+# ----------------------------------------------------------------------------
+source_record_structures:
+
+  atomic:
+    description: One row represents one fitment.
+    normalization_required: false
+    transformations: []
+    example: {part_number: ABC123, model_year: 2025, model_name: Civic, trim_level: EX}
+
+  aggregated:
+    description: One row represents multiple fitments and must be expanded before assessment.
+    normalization_required: true
+    transformations: [generate_atomic_fitments]   # plus those of each source column layout found
+    example: {part_number: ABC123, model_name: Civic, year_range: 2020-2025, trim_1: EX, trim_2: LX, trim_3: Sport}

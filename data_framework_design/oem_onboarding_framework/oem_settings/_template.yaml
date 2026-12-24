@@ -1,0 +1,27 @@
+# ============================================================================
+# OEM SETTINGS - <OEM NAME> (TEMPLATE)
+#
+# What the analyst sets for one OEM. Results are not written here: the
+# assessment writes them to assessment_results/<oem>/<date>/.
+#
+# TO ADD AN OEM: copy this file to oem_settings/<oem>.yaml, fill it in, and list it in
+# framework_index.yaml (oems). Use element keys from spec/data_elements.yaml.
+# ============================================================================
+
+oem: <oem>
+
+intake:
+  source_file: <path to the OEM file>
+  file_type: xlsx                # xlsx | csv
+  sheet: <sheet name>            # set by the analyst
+  header_row: 1                  # change only if the header check fails
+
+# Column names this OEM uses that the shared lists don't catch.
+# Move them to spec/data_elements.yaml once another OEM uses them too.
+extra_known_source_column_names: {}
+#  <element>: [<cleaned header>]
+
+# Limits that differ for this OEM (overrides spec/data_elements.yaml rule_parameter_overrides).
+rule_parameter_overrides: {}
+#  <element>:
+#    is_within_allowed_range: {min: 0, max: 10}
