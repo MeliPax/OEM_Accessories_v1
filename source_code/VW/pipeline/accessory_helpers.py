@@ -28,14 +28,12 @@ from pipeline import config_helpers as cfg
 from pipeline import storage_helpers as store
 from pipeline.clean_helpers import clean_value
 from pipeline.ingest_helpers import clip_years, filter_by_year_window
-from pipeline.logging_helpers import (end_run, fatal, log_change, log_detail, log_excluded, log_flag, log_info,
-                                      run_status, run_step, start_run)
+from pipeline.logging_helpers import (end_run, fatal, log_change, log_detail, log_excluded, log_flag, log_info, run_status, run_step, start_run)
 from pipeline.lookup_helpers import coverage, fetch, load_vehicle_index, lookup_report
 from pipeline.message_helpers import join_causes, join_fix, load_messages, message_for
 from pipeline.parse_helpers import build_matchers, match_model, tokenize
 from pipeline.text_helpers import clean_text, link_host
-from pipeline.verify_helpers import (accessory_contradictions, drop_verified, facts_in_window, verified_report,
-                                     verify_flags)
+from pipeline.verify_helpers import (accessory_contradictions, drop_verified, facts_in_window, verified_report, verify_flags)
 
 VW_DIR = Path(__file__).resolve().parents[1]
 PIPELINE = 'vw_accessories'
