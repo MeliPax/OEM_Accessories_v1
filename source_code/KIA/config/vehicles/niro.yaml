@@ -1,0 +1,40 @@
+# Option sets for the Kia Niro: what each year range can have.
+# Drafted 2026-12-22 from datasets/kia_models_catalogue.csv (model years 2025+, 374 unique lines), one set per
+# run of consecutive years with the same options, then checked against public Kia Canada sources (see NOTES).
+# Rules (as VW): values are normalized keyword values (keywords.yaml); a category that is not listed means
+# "not offered"; years are inclusive. interior, exterior_colour, battery_range and generation are never
+# listed: they are not used for matching. drivetrain / transmission / seating are checked only when named.
+
+make: Kia
+model: Niro
+
+# drafted = built from the catalogue, not yet checked by a person; set reviewed (with who / when) once checked
+status: drafted
+reviewed_by:
+reviewed_on:
+
+# NOTES (for review)
+# - N1 Plain "Niro" in the catalogue is the hybrid (the accessory file's "Niro HEV", alias in models.yaml).
+# - N2 2025-2026 in the catalogue. 2027 is left OPEN (Pax M. 2026-12-22): a report says the Niro leaves Canada after
+#      2026, but it isn't certain, so there is no never_offered entry. A 2027 Niro in a later catalogue is accepted.
+# - N3 Niro EV 2026 Wind+: in the catalogue; one public source lists only Wind and Wave for 2026. Please confirm.
+# - N4 Two-tone SKUs (Snow White Pearl/Steel Grey, Cityscape Green/Aurora Black Pearl) are separate lines; colour
+#      is never used for matching, so a Wave part fits both Wave SKUs.
+
+option_sets:
+  # --- Niro (hybrid)
+  - years: [2025, 2026]
+    trim: [EX, EX Premium, LX, SX]
+    drivetrain: [FWD]
+
+  # --- Niro EV
+  - submodel: EV
+    years: [2025, 2026]
+    trim: [Wave, Wind, Wind+]                 # N3: Wind+ 2026 to confirm
+    drivetrain: [FWD]
+
+  # --- Niro PHEV
+  - submodel: PHEV
+    years: [2025, 2026]
+    trim: [EX, EX Premium, LX]
+    drivetrain: [FWD]

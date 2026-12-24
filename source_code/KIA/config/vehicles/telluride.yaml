@@ -1,0 +1,33 @@
+# Option sets for the Kia Telluride: what each year range can have.
+# Drafted 2026-12-22 from datasets/kia_models_catalogue.csv (model years 2025+, 374 unique lines), one set per
+# run of consecutive years with the same options, then checked against public Kia Canada sources (see NOTES).
+# Rules (as VW): values are normalized keyword values (keywords.yaml); a category that is not listed means
+# "not offered"; years are inclusive. interior, exterior_colour, battery_range and generation are never
+# listed: they are not used for matching. drivetrain / transmission / seating are checked only when named.
+
+make: Kia
+model: Telluride
+
+# drafted = built from the catalogue, not yet checked by a person; set reviewed (with who / when) once checked
+status: drafted
+reviewed_by:
+reviewed_on:
+
+# NOTES (for review)
+# - N1 2025 only in the catalogue. Kia skipped model year 2026 (Kia statement, kbb.com / slashgear.com), and the new
+#      2027 is delayed in Canada to later in 2027 (auto123.com). The accessory file lists Telluride 2025-2026
+#      (5 trims): the 2026 rows have no vehicle. Confirmed not available for 2026 by Pax M. 2026-12-22.
+# - N2 The catalogue writes "Telluride EX" and "SX LIMITED" without a drivetrain; every 2025 Telluride is AWD.
+
+option_sets:
+  - years: [2025, 2025]
+    trim: [EX, SX, SX Limited, X-Line, X-Pro]
+    drivetrain: [AWD]
+
+verified:
+  # N1: confirmed by Pax M. 2026-12-22
+  - never_offered:
+      years: [2026]
+    reason: Kia skipped the 2026 Telluride model year; 2025 sold until the 2027 arrives
+    verified_by: Pax M.
+    verified_on: 2026-12-22

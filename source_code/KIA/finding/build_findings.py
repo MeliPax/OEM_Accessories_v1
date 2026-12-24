@@ -383,7 +383,10 @@ DECISIONS = {
            "`PKG Code`, `New Part SOS`, `Outgoing Part Flag`, `Sell Down Flag`, `New or Updated Part`, `Focus List`, `MOS`, "
            "`Rolling 12` are **ignored for now**; how to use them will be decided later."),
     "F1": ("2026-12-01", "R-18",
-           "Duplicates are deleted, keeping one record for each vehicle."),
+           "Duplicates are deleted, keeping one record for each vehicle. **Updated 2026-12-22:** each line is one vehicle SKU, "
+           "identified by `Description` + `ModelNumber` (case ignored); `Style_ID` and `Package` are not used. Lines with the "
+           "same description and model number are duplicates (2025+: 752 lines, 374 after removal). Every model number "
+           "of a description is attached."),
     "F2": ("2026-12-01", "R-19",
            "The description will be decomposed into model and trim. In the full product this is part of the **model fetch "
            "module**, which manages the model catalogues as a separate service."),

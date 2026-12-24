@@ -1,0 +1,54 @@
+# Option sets for the Kia Carnival: what each year range can have.
+# Drafted 2026-12-22 from datasets/kia_models_catalogue.csv (model years 2025+, 374 unique lines), one set per
+# run of consecutive years with the same options, then checked against public Kia Canada sources (see NOTES).
+# Rules (as VW): values are normalized keyword values (keywords.yaml); a category that is not listed means
+# "not offered"; years are inclusive. interior, exterior_colour, battery_range and generation are never
+# listed: they are not used for matching. drivetrain / transmission / seating are checked only when named.
+
+make: Kia
+model: Carnival
+
+# drafted = built from the catalogue, not yet checked by a person; set reviewed (with who / when) once checked
+status: drafted
+reviewed_by:
+reviewed_on:
+
+# NOTES (for review)
+# - N1 Carnival HEV 2025: the catalogue has LX+, EX, SX+ (no SX). Kia Canada's launch release lists the same three
+#      hybrid trims, so the accessory file's "Carnival HEV 2025 SX" is a trim that wasn't sold. Confirmed by Pax M. 2026-12-22.
+# - N2 Carnival HEV 2027: the catalogue adds an HEV LX (not seen in 2025-2026, where the hybrid starts at LX+).
+#      Not confirmed by a public Canadian source yet.
+# - N3 The catalogue names no drivetrain; the Carnival is FWD only, so FWD is listed.
+
+option_sets:
+  # --- Carnival (gas)
+  - years: [2025, 2027]
+    trim: [EX, EX+, LX, LX+, SX, SX+]
+    drivetrain: [FWD]
+
+  # --- Carnival HEV
+  - submodel: HEV
+    years: [2025, 2025]
+    trim: [EX, LX+, SX+]
+    drivetrain: [FWD]
+
+  - submodel: HEV
+    years: [2026, 2026]
+    trim: [EX, LX+, SX, SX+]
+    drivetrain: [FWD]
+
+  - submodel: HEV
+    years: [2027, 2027]
+    trim: [EX, LX, LX+, SX, SX+]          # N2: LX is new in the catalogue for 2027
+    drivetrain: [FWD]
+
+verified:
+  # N1: confirmed by Pax M. 2026-12-22 (not in the catalogue, not offered that year)
+  - submodel: HEV
+    years: [2025]
+    never_offered:
+      trim: [SX]
+    reason: Kia Canada sold the 2025 Carnival Hybrid as LX+, EX and SX+ only (launch release); SX HEV starts in 2026
+    verified_by: Pax M.
+    verified_on: 2026-12-22
+ 

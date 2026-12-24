@@ -1,0 +1,42 @@
+# Option sets for the Kia EV4: what each year range can have.
+# Drafted 2026-12-22 from datasets/kia_models_catalogue.csv (model years 2025+, 374 unique lines), one set per
+# run of consecutive years with the same options, then checked against public Kia Canada sources (see NOTES).
+# Rules (as VW): values are normalized keyword values (keywords.yaml); a category that is not listed means
+# "not offered"; years are inclusive. interior, exterior_colour, battery_range and generation are never
+# listed: they are not used for matching. drivetrain / transmission / seating are checked only when named.
+
+make: Kia
+model: EV4
+
+# drafted = built from the catalogue, not yet checked by a person; set reviewed (with who / when) once checked
+status: drafted
+reviewed_by:
+reviewed_on:
+
+# NOTES (for review)
+# - N1 2026: Light, Wind, Wind Premium, GT-Line, GT-Line Limited, all FWD (Kia Canada launch pricing, Dec 2025; AWD came later).
+# - N2 2027 adds AWD and the GT (EV4 GT launched in Canada Sept 2026): matches the catalogue.
+# - N3 001-D6: the accessory file writes "GTL FWD" and "GTL Premium FWD". GTL = GT-Line (keywords.yaml).
+#      "GTL Premium FWD" is the catalogue's "GT-Line Limited FWD": decided by Pax M. 2026-12-23 and standardized
+#      during accessory cleaning (accessory_readings below), not by a general keyword. 26 records list it.
+
+option_sets:
+  - years: [2026, 2026]
+    trim: [GT-Line, GT-Line Limited, Light, Wind, Wind Premium]
+    drivetrain: [FWD]
+
+  - years: [2027, 2027]
+    trim: [GT, GT-Line, GT-Line Limited, Light, Wind, Wind Premium]
+    drivetrain: [AWD, FWD]
+
+# Kia addition (not in VW): standardizes an accessory trim name for this model, during accessory cleaning.
+# trim = the whole trim text as written in the accessory file (case ignored); read_as replaces it before parsing
+# and is parsed with keywords.yaml as usual. years is optional: without it the reading applies to every year.
+accessory_readings:
+  # N3
+  - years: [2026]
+    trim: GTL Premium FWD
+    read_as: GT-Line Limited FWD
+    reason: The accessory file calls the EV4 GT-Line Limited "GTL Premium"; the catalogue names it GT-Line Limited
+    verified_by: Pax M.
+    verified_on: 2026-12-23

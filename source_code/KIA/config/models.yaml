@@ -1,0 +1,49 @@
+# VOCABULARY: the make, its models and their submodels. Same format as VW.
+#
+# A description must start with a model name; a submodel name may follow it directly
+# ("Sorento HEV ...", "K4 Hatchback ..."). Names are matched whole-word, case-insensitive,
+# longest first, so "Niro EV" is never read as "Niro" + "EV".
+#
+# Drafted 2026-12-22 from datasets/kia_models_catalogue.csv (2025+) and the April 2026 accessory file.
+
+make: Kia                         # the catalogue writes KIA; compared ignoring case (G-07)
+
+models:
+  Carnival:
+    submodels:
+      HEV: {}
+  EV3: {}
+  EV4: {}
+  EV5: {}
+  EV6: {}
+  EV9: {}
+  K4:
+    submodels:
+      Hatchback: {}
+  Niro:                           # plain "Niro" in the catalogue is the hybrid; the accessory file calls it "Niro HEV" (alias below)
+    submodels:
+      EV: {}
+      PHEV: {}
+  PV5: {}
+  Seltos: {}
+  Sorento:
+    submodels:
+      HEV: {}
+      PHEV: {}
+  Soul: {}
+  Sportage:
+    submodels:
+      HEV: {}
+      PHEV: {}
+  Telluride: {}
+
+# Alternate spellings -> the standard name. One list shared by both datasets (catalogue and accessories),
+# applied while cleaning, before parsing; whole words, case ignored, IN THIS ORDER (top to bottom).
+# Repeated words are removed after the aliases: "Sorento Hybrid EX HEV AWD" -> "Sorento HEV EX HEV AWD" -> "Sorento HEV EX AWD".
+
+aliases:
+  Sortento: Sorento               # catalogue 2027: all 6 Sorento lines are spelled "Sortento" (finding F3)
+  Plug-in Hybrid: PHEV            # catalogue 2026: "Sorento Plug-in Hybrid ...", "Sportage Plug-In Hybrid ...". Must stay above "Hybrid"
+  Hybrid: HEV                     # catalogue 2026: "Sorento Hybrid ...", "Sportage Hybrid ..."
+  HB: Hatchback                   # catalogue: "K4 (HB) ..." (2026) and "K4 HB ..." (2027). The ( ) are dropped by the parser
+  Niro HEV: Niro                  # accessory file: "Niro HEV" = the catalogue's plain "Niro" (the hybrid)

@@ -1,0 +1,60 @@
+# Option sets for the Kia K4: what each year range can have.
+# Drafted 2026-12-22 from datasets/kia_models_catalogue.csv (model years 2025+, 374 unique lines), one set per
+# run of consecutive years with the same options, then checked against public Kia Canada sources (see NOTES).
+# Rules (as VW): values are normalized keyword values (keywords.yaml); a category that is not listed means
+# "not offered"; years are inclusive. interior, exterior_colour, battery_range and generation are never
+# listed: they are not used for matching. drivetrain / transmission / seating are checked only when named.
+
+make: Kia
+model: K4
+
+# drafted = built from the catalogue, not yet checked by a person; set reviewed (with who / when) once checked
+status: drafted
+reviewed_by:
+reviewed_on:
+
+# NOTES (for review)
+# - N1 K4 sedan 2025: LX, EX, EX+, GT-Line Turbo, GT-Line Turbo Limited. No EX Premium in the catalogue, but the
+#      accessory file lists "EX Prem" for 2025. Confirmed not offered by Pax M. 2026-12-22 (verified entry below).
+# - N2 K4 Hatchback: 2026 first model year (Kia Canada pricing, Dec 2025: six trims LX to GT-Line Turbo Limited). Matches.
+# - N3 001-D6: the accessory file writes the hatchback trims "GTL" and "GTL Limited"; keywords.yaml reads them as
+#      GT-Line Turbo and GT-Line Turbo Limited. Confirmed by Pax M. 2026-12-22 with the 2026 K4 Hatchback vehicle
+#      list: LX, EX, EX+, EX Premium, GT-Line Turbo, GT-Line Turbo Limited (all FWD; the two GT-Line trims also with
+#      Red Interior), 8 codes, the same 8 model numbers as the catalogue. No plain GT-Line exists, and "Turbo" is
+#      in the trim names themselves.
+# - N4 2025-2026 descriptions say IVT, 2027 says FWD. Both are listed; neither is used unless the accessory names it.
+# - N5 Red-interior lines are separate SKUs; interior is never used for matching.
+
+option_sets:
+  # --- K4 (sedan)
+  - years: [2025, 2025]
+    trim: [EX, EX+, GT-Line Turbo, GT-Line Turbo Limited, LX]
+    transmission: [IVT]
+
+  - years: [2026, 2026]
+    trim: [EX, EX Premium, EX+, GT-Line Turbo, GT-Line Turbo Limited, LX]
+    transmission: [IVT]
+
+  - years: [2027, 2027]
+    trim: [EX, EX Premium, EX+, GT-Line Turbo, GT-Line Turbo Limited, LX]
+    drivetrain: [FWD]
+
+  # --- K4 Hatchback
+  - submodel: Hatchback
+    years: [2026, 2026]
+    trim: [EX, EX Premium, EX+, GT-Line Turbo, GT-Line Turbo Limited, LX]
+    transmission: [IVT]
+
+  - submodel: Hatchback
+    years: [2027, 2027]
+    trim: [EX, EX Premium, EX+, GT-Line Turbo, GT-Line Turbo Limited, LX]
+    drivetrain: [FWD]
+
+verified:
+  # N1: confirmed by Pax M. 2026-12-22
+  - years: [2025]
+    never_offered:
+      trim: [EX Premium]
+    reason: The 2025 K4 sedan was sold as LX, EX, EX+, GT-Line Turbo and GT-Line Turbo Limited; EX Premium starts in 2026
+    verified_by: Pax M.
+    verified_on: 2026-12-22

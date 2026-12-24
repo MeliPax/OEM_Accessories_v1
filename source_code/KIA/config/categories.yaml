@@ -1,0 +1,100 @@
+# The taxonomy levels, in hierarchy order. Each one becomes a column in db/final/vehicles_<run_id>.csv.
+# Same format as VW (source_code/VW/config/categories.yaml), with one Kia addition: match_rule.
+#
+#   source:           where the value comes from: config (make), models (models.yaml) or keywords (keywords.yaml)
+#   multi_value:      true if a vehicle can have several values (stored sorted, joined with "|")
+#   use_for_matching: false for metadata that must never be used to match accessories.
+#                     A false category is stored, but never checked against vehicles/*.yaml (no option set lists it).
+#   match_rule:       (Kia, only when use_for_matching is true) how the accessory trim text is compared with the vehicle:
+#                       exact       both sides must have the same value, also when one side has none
+#                                   ("Land" does not fit "Land w/ GT-Line Package")
+#                       when_named  compared only when BOTH the accessory and the vehicle name it
+#                                   ("LX FWD" fits only the FWD LX; "Land AWD" fits "Land w/ GT-Line Package", which names no drivetrain)
+
+categories:
+  make:
+    description: Manufacturer
+    source: config
+    multi_value: false
+    use_for_matching: true
+    match_rule: exact
+  model:
+    description: Primary vehicle nameplate (Sportage, Sorento, EV9)
+    source: models
+    multi_value: false
+    use_for_matching: true
+    match_rule: exact
+  series:
+    description: Optional family above submodel; not used for Kia today (always empty)
+    source: models
+    multi_value: false
+    use_for_matching: true
+    match_rule: exact
+  submodel:
+    description: Distinct derivative of a model (HEV, PHEV, EV, Hatchback); not a trim
+    source: models
+    multi_value: false
+    use_for_matching: true
+    match_rule: exact
+  trim:
+    description: Feature/content level (LX, EX, EX Premium, SX, X-Line, Light, Wind, Land, GT-Line Turbo)
+    source: keywords
+    multi_value: false
+    use_for_matching: true
+    match_rule: exact
+  package:
+    description: Factory package on top of a trim (EV6 / EV9 Plus, Premium, GT-Line, GT-Line Limited)
+    source: keywords
+    multi_value: false
+    use_for_matching: true
+    match_rule: exact
+  appearance_package:
+    description: Visual styling package (Nightsky)
+    source: keywords
+    multi_value: true
+    use_for_matching: true
+    match_rule: exact
+  seating:
+    description: Passenger count when Kia sells it as a separate SKU (EV9 2027 6P / 7P)
+    source: keywords
+    multi_value: false
+    use_for_matching: true
+    match_rule: when_named
+  drivetrain:
+    description: Wheel-drive configuration (AWD, FWD, RWD)
+    source: keywords
+    multi_value: false
+    use_for_matching: true
+    match_rule: when_named
+  transmission:
+    description: Transmission type (IVT)
+    source: keywords
+    multi_value: false
+    use_for_matching: true
+    match_rule: when_named
+  body_style:
+    description: Physical configuration (Van); the K4 hatchback is a submodel, not a body style
+    source: keywords
+    multi_value: true
+    use_for_matching: true
+    match_rule: when_named
+  battery_range:
+    description: EV battery size as written by Kia (Standard Range); the trim already decides it
+    source: keywords
+    multi_value: false
+    use_for_matching: false
+  interior:
+    description: Interior colour (Black, Red, Brown). Kia sells each colour as its own SKU; parts fit all colours
+    source: keywords
+    multi_value: false
+    use_for_matching: false
+  exterior_colour:
+    description: Exterior colour of a two-tone SKU (Niro). Parts fit all colours
+    source: keywords
+    multi_value: false
+    use_for_matching: false
+  generation:
+    description: Facelift marker in accessory model names (PE = product enhancement); the model year decides it
+    source: keywords
+    multi_value: false
+    use_for_matching: false

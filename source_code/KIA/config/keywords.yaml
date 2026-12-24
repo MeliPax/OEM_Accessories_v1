@@ -1,0 +1,215 @@
+# VOCABULARY: what each word or phrase in a Kia description means, grouped by category.
+# Same format and matching as VW (source_code/VW/config/keywords.yaml). It reads BOTH datasets:
+# the catalogue Description and the accessory Trim 1 - Trim 8 values, so "EX Prem", "EX Premium"
+# and "EX PREMIUM" all become the one value EX Premium before parts are matched to vehicles.
+#
+# HOW MATCHING WORKS
+#   1. Phrases (several words) are matched before single words, longest first, across ALL categories.
+#   2. A matched phrase consumes its words, so they can't match again as single words.
+#   3. Matching is whole-word and case-insensitive ("X-LINE" matches X-Line). * ( ) , around words are ignored,
+#      so "(Black Int.)" is read as the words  Black  Int.   (the dot stays).
+#   4. models: limits an entry to those models; without it, the entry applies to every model.
+#
+# ENTRY FORMAT
+#   - match: the text to look for
+#     value: what to store (defaults to match)
+#     models: [optional model scope]
+#
+# Every match (with its scope) may appear only once in this file.
+# Drafted 2026-12-22 from the catalogue (2025+) and the April 2026 accessory file. Entries marked
+# "001-D6" are readings of accessory names that the data doesn't prove: confirm them before review.
+
+trim:
+  phrases:
+    - match: GT-Line Turbo Limited     # K4
+    - match: GT-Line Turbo             # K4
+    - match: GT-Line Limited           # EV3, EV4, EV5
+    - match: X-Line Limited            # Seltos 2027, Sorento, Sportage
+    - match: X-Line Ltd.
+      value: X-Line Limited            # catalogue: "Sorento X-Line Ltd. (Black Int.)" (2025)
+    - match: EX Premium
+    - match: EX Prem
+      value: EX Premium                # accessory file: K4 / K4 Hatchback "EX Prem"
+    - match: EX Prem.
+      value: EX Premium
+    - match: Wind Premium              # EV4
+      models: [EV4]
+    - match: SX Limited                # Telluride
+      models: [Telluride]
+    - match: Wind +
+      value: Wind+                     # accessory file: Niro EV "Wind +"
+      models: [Niro]
+    - match: SX Turbo
+      value: SX                        # 001-D6, confirmed by Pax M. 2026-12-22: accessory file, Seltos 2025-2026 "SX Turbo" = the
+      models: [Seltos]                 # catalogue's SX. Turbo is only kept where a description or name states it (vehicles/seltos.yaml N1)
+    - match: GTL Limited
+      value: GT-Line Turbo Limited     # 001-D6, confirmed by Pax M. 2026-12-22: accessory file, K4 Hatchback 2026 "GTL Limited".
+      models: [K4]                     # The K4's only GT-Line trims are the Turbo ones (vehicles/k4.yaml N3)
+  words:
+    - match: LX
+    - match: LX+
+    - match: EX
+    - match: EX+
+    - match: SX
+    - match: SX+
+    - match: GT                        # EV9 2026+, EV3 / EV4 / EV5 2027
+    - match: GT-Line
+    - match: X-Line
+    - match: X-Pro                     # Sorento, Telluride
+    - match: Light                     # EV trims: Light, Wind, Land
+    - match: Wind
+    - match: Wind+                     # Niro EV
+      models: [Niro]
+    - match: Land
+    - match: Wave                      # Niro EV
+      models: [Niro]
+    - match: Basic                     # PV5 Basic Van
+      models: [PV5]
+    - match: Plus                      # PV5 Plus Van (EV9 "Plus" is a package, below)
+      models: [PV5]
+    - match: GTL
+      value: GT-Line Turbo             # 001-D6, confirmed by Pax M. 2026-12-22: accessory file, K4 Hatchback 2026 "GTL" (vehicles/k4.yaml N3)
+      models: [K4]
+    - match: GTL
+      value: GT-Line                   # 001-D6: accessory file, EV4 2026 "GTL FWD" ("GTL Premium FWD": vehicles/ev4.yaml)
+      models: [EV4]
+
+package:
+  # EV6 and EV9 sell a package as its own SKU: "Land w/ GT-Line Package" is not "Land".
+  phrases:
+    - match: w/ GT-Line Limited Package    # catalogue EV6 2025
+      value: GT-Line Limited
+      models: [EV6, EV9]
+    - match: w/ GT-Line Package            # catalogue EV6 2025
+      value: GT-Line
+      models: [EV6, EV9]
+    - match: w/Premium Package             # catalogue EV6 2025
+      value: Premium
+      models: [EV6, EV9]
+    - match: w/GT-Line Pkg                 # catalogue EV9 2025-2026
+      value: GT-Line
+      models: [EV6, EV9]
+    - match: w/Prem Pkg                    # catalogue EV9 2025-2026
+      value: Premium
+      models: [EV6, EV9]
+    - match: w/Plus Pkg                    # catalogue EV9 2025-2026
+      value: Plus
+      models: [EV6, EV9]
+    - match: GT-Line Limited Pkg           # accessory file EV6 PE "Land AWD GT-Line Limited Pkg"
+      value: GT-Line Limited
+      models: [EV6, EV9]
+    - match: GT-Line Pkg                   # accessory file EV6 PE
+      value: GT-Line
+      models: [EV6, EV9]
+    - match: GT-Line Pack                  # accessory file EV9 "Land AWD GT-Line Pack"
+      value: GT-Line
+      models: [EV6, EV9]
+    - match: Premium Pkg                   # accessory file EV6 PE
+      value: Premium
+      models: [EV6, EV9]
+    - match: Premium Pack                  # accessory file EV9
+      value: Premium
+      models: [EV6, EV9]
+    - match: Plus Package                  # accessory file EV9 "Land Plus Package"
+      value: Plus
+      models: [EV6, EV9]
+  words:
+    - match: w/GT-Line                     # catalogue EV9 2027 "Land w/GT-Line 6P Pkg AWD"
+      value: GT-Line
+      models: [EV9]
+    - match: w/Premium                     # catalogue EV9 2027 "Land w/Premium 7P Pkg AWD"
+      value: Premium
+      models: [EV9]
+    - match: w/Plus                        # catalogue EV9 2027 "Land w/Plus Nightsky Pkg AWD"
+      value: Plus
+      models: [EV9]
+
+appearance_package:
+  phrases:
+    - match: Nightsky Pkg                  # catalogue EV9 2027 "w/Plus Nightsky Pkg"
+      value: Nightsky
+      models: [EV9]
+
+seating:
+  phrases:
+    - match: 6P Pkg                        # catalogue EV9 2027
+      value: 6-Passenger
+      models: [EV9]
+    - match: 7P Pkg
+      value: 7-Passenger
+      models: [EV9]
+
+drivetrain:
+  words:
+    - match: AWD
+    - match: FWD
+    - match: RWD
+
+transmission:
+  words:
+    - match: IVT                           # catalogue K4 2025-2026 ("K4 EX IVT"); 2027 writes FWD instead
+
+body_style:
+  words:
+    - match: Van                           # PV5 Basic Van / Plus Van
+      models: [PV5]
+
+battery_range:
+  phrases:
+    - match: Short Range                   # accessory file EV9 "Light RWD (Short Range)"
+      value: Standard Range
+      models: [EV9]
+
+interior:
+  # Stored, never used for matching: a part for "SX" fits SX (Black Int.) and SX (Red Int.).
+  phrases:
+    - match: Black Int.
+      value: Black
+    - match: Black Int
+      value: Black
+    - match: Blk Int
+      value: Black
+    - match: w/Black Interior
+      value: Black
+    - match: Red Int.
+      value: Red
+    - match: Red Int
+      value: Red
+    - match: w/Red Interior
+      value: Red
+    - match: w/ Red Interior
+      value: Red
+    - match: Green Int.
+      value: Green
+    - match: Burg. Int.
+      value: Burgundy
+    - match: Brown Int.
+      value: Brown
+    - match: Brown Int
+      value: Brown
+    - match: Brwn Int
+      value: Brown
+    - match: Olive Brown Int.
+      value: Olive Brown
+    - match: w/Mahogany Interior
+      value: Mahogany
+    - match: w/Terracotta Brown Interior
+      value: Terracotta Brown
+
+exterior_colour:
+  # Niro two-tone SKUs. Stored, never used for matching.
+  phrases:
+    - match: Snow White Pearl/Steel Grey
+      models: [Niro]
+    - match: Snow White Pearl / Grey
+      value: Snow White Pearl/Steel Grey
+      models: [Niro]
+    - match: Cityscape Green/Aurora Black Pearl
+      models: [Niro]
+    - match: Cityscape Green/Black
+      value: Cityscape Green/Aurora Black Pearl
+      models: [Niro]
+
+generation:
+  words:
+    - match: PE                            # accessory model names: "Sportage PE", "Sorento HEV PE", "EV6 PE", "Carnival PE"

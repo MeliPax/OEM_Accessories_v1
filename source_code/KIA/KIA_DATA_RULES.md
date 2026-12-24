@@ -76,7 +76,9 @@ A blank essential value (first case: `Labour_hours`) may be filled from another 
 | Column | Must match | Notes |
 |---|---|---|
 | Part Number | exactly | |
-| Model | exactly | Labour differs by model for the same part (finding A2), so a different model never counts. |
+| Vehicle | **same model + submodel, read through the config** (`models.yaml`, `keywords.yaml`) *(updated 2026-12-22, 001-D3)* | `EV6 PE` = `EV6`, `Sportage PE` = `Sportage`, `Sorento HEV PE` = `Sorento HEV`; `Sportage HEV` is not `Sportage`. Labour differs by vehicle for the same part (finding A2), so a different vehicle never counts. |
+| Trim | **the same standard trim** *(changed 2026-12-23, 001-D3b; was "at least one in common")* | The fill runs on trim rows (one row per record and trim), after the trims are exploded. Trims read with `keywords.yaml`, so `EX Prem` = `EX Premium`; trim, package and drivetrain must all be equal. A trim the source record doesn't list gets nothing. |
+| Model year | not required | The **whole file** is searched, also outside the year window: older records of the same vehicle are often the only ones with hours. |
 | MSRP | exactly | |
 | Dealer Net (`dealer_cost`) | exactly, **if both records have a value** | If either is blank, this column is skipped. |
 | Description | **not required to match** | Descriptions are typed by hand at the source and vary (finding B1), so a different description is treated as a *variation* of the same part. |
@@ -88,7 +90,11 @@ How it's applied:
 3. If they have **different values**, don't fill. The record is incomplete: DQ issue `fill_conflict`. *(To confirm.)*
 4. If **nothing matches**, don't fill. The record is incomplete: DQ issue `missing_<column>`.
 
-**Effect on the April 2026 file:** 310 rows have no labour hours. **None can be filled under this rule.** No part with blank hours appears again on the same model with hours filled in. The notebook's 3 earlier fills came from other models, which this rule excludes. All 310 rows (20 part numbers) are reported as DQ issues `missing_labour_hours`, and the hours must come from Kia.
+**Effect on the April 2026 file:** 310 rows have no labour hours (all years). Under the first version (same model text) none could be filled.
+
+**Updated 2026-12-23 (001-D3b, on trim rows):** 884 trim rows (211 records) in the window have no hours. **3 are filled**: `CVF40AK020` (`EV6 PE`) Land AWD, Land AWD GT-Line Pkg and Wind RWD take 0.3 h from `EV6` 2024 (row 2087), which lists those trims. Its other 3 trims (Light RWD, Premium and GT-Line Limited packages) stay blank, so the record is **partial**. 881 rows are set aside.
+
+**Updated 2026-12-22 (2025+ window, vehicle read through the config):** 211 records (18 parts) have no labour hours. **1 is filled:** `CVF40AK020` (`EV6 PE`, row 2140) takes 0.3 h from `EV6` 2024, row 2087. The other **210** (17 parts: 16 wheel items, 2 comfort items) have no hours on any record for their vehicle. They are set aside as DQ issues `missing_labour_hours`, and the hours must come from Kia. Plan and tests: [001_kia_pipeline_design.md](planning/ideas/001_kia_pipeline_design.md), section 5.
 
 ### R-03 Description fill (all OEMs) — Confirmed
 
@@ -97,6 +103,8 @@ A description is changed **only when it is blank**, and then only from a matchin
 ### R-04 What is incomplete (all OEMs) — Confirmed
 
 A record whose essential value is still blank after R-02 is **incomplete**. It's reported under the most important failing column (G-05) and kept out of the clean output.
+
+*Updated 2026-12-23 (001-D3b):* for labour hours this is decided per **trim row**, after the fill. A record whose rows are all blank is set aside whole; a record with some rows filled is **partial**: its filled rows are exported, the others are set aside, and the DQ report lists the record as partial with the trims missing hours.
 
 ---
 
@@ -177,6 +185,12 @@ A Kia record that is **TBD** (to be determined) is reported as a **warning**, no
 
 Matching ignores case (G-07).
 
+**Decided 2026-12-22 (001-D4):** TBD records are **quarantined**: not exported, listed as data warnings in the review file. April 2026, 2025+: 6 records, namely 5 placeholder part numbers and `R0F17AP110` (Carnival HEV, comment `ETA TBD`).
+
+**Changed 2026-12-24 (Pax M.): the two kinds are handled differently.**
+- **Placeholder part number** (`TBD`): not a real part, so not legitimate data. The record is **excluded** by the corrections layer (R-22, exclusion `X-001`), before the duplicate check and the labour backfill. It is counted and listed in the run log, not reported as a data warning. Why so early: a placeholder has no identity, so three different `TBD` parts look like one part. They would be compared as copies, flagged as the same part on the same vehicle, and could give each other labour hours. April 2026: 5 records, all K4 Hatchback 2026 (cargo tray, cross bars, window visor, block heater, mud flaps).
+- **TBD wording in a comment** (`ETA TBD`): the part is real but not ready. It stays **quarantined** as a data warning, as decided in 001-D4, and comes back once Kia removes the wording. April 2026: 1 record, `R0F17AP110`.
+
 ```yaml
 tbd_records:
   severity: warning
@@ -239,11 +253,11 @@ No general text formatting is applied (no case change, no space, dash or quote c
 
 ```yaml
 column_completeness:          # minimum share of records with a value
-  comments_en: {min_filled: TBD, severity: alarm}
-  comments_fr: {min_filled: TBD, severity: alarm}
+  comments_en: {min_filled: 0.20, below: warning, empty: issue}
+  comments_fr: {min_filled: 0.20, below: warning, empty: issue}
 ```
 
-*To determine:* the threshold values, and which other optional columns get one.
+**Decided 2026-12-23 (001-D8):** 20% is the acceptable benchmark. A comment column below 20% filled raises a **warning**; a completely empty comment column is a **DQ issue**. Comments are 32% filled today. *To determine:* which other optional columns get a threshold.
 
 ---
 
@@ -272,7 +286,19 @@ Package values in the trim columns (e.g. `Land AWD GT-Line Pkg`; finding C3) are
 
 ### R-18 Catalogue duplicates are deleted — Confirmed
 
-Exact duplicate catalogue rows are deleted, keeping **one record per vehicle** (finding F1: the April catalogue is the same 868 vehicles listed twice).
+Each catalogue line is one vehicle SKU. A model number points to one unique vehicle, so a vehicle is identified by **`Description` + `ModelNumber`** (case ignored, G-07). `Style_ID`, `Package` and the other columns are not used to identify a vehicle or to attach model numbers.
+
+Lines with the same description and model number are duplicates: the first is kept, the others are deleted (finding F1: the April catalogue is the same 868 vehicles listed twice). This runs after the year window.
+
+| Catalogue, 2025+ | Lines |
+|---|---|
+| Read | 752 |
+| After exact copies removed | 376 |
+| After description + model number duplicates removed (2 K4 Hatchback 2026 lines that differ only in `Style_ID`) | **374** |
+
+After this step, a model number with more than one description or more than one year is a DQ issue. None today in 2025+. (Before 2025 the same number is reused across years, e.g. `Sedona LX FWD` 2019–2021; those years are outside the window.)
+
+A description can have several model numbers (108 in 2025+, e.g. `7GW5YCZ7ZGG097` and `7GW5YCZ7ZBS0GG097`). Each is its own SKU, and all of them get the description's parts.
 
 ### R-19 Catalogue description is decomposed into model and trim — Confirmed
 
@@ -289,6 +315,64 @@ Every run reports, within the years in scope:
 2. **Accessories that match no vehicle in the catalogue.**
 
 These point to missing data and to the business questions to ask (are we missing data? which models, years or trims?). They're reported, not fixed.
+
+Catalogue vehicles with no accessories are **information, not issues** (Pax M. 2026-12-23): the catalogue can be ahead of the accessory file. Today the accessory file has no 2027 data at all.
+
+---
+
+### R-22 Corrections layer: confirmed fixes of known source errors (all OEMs) — Confirmed 2026-12-24
+
+Some source errors are known and confirmed by a person, but the source won't be fixed in time. They are corrected by **configuration, not code**, in `config/corrections.yaml`. Each entry is one confirmed fix, and the pipeline applies it with a small set of action functions.
+
+**The rules:**
+1. **Targeted, never global.** Every entry selects the records it fixes (`where`), for example by part number. A global "6P → 7P" would break the real 6-passenger parts: 4 EV9 parts legitimately say `(6P)`, such as `DOH14AP000` (CARPET MATS (6P)).
+2. **Guarded.** An entry can require a condition on another column (`when`) and always states the value it expects to find (`find`). It changes a value only if that value is still there. Once Kia fixes the source, the entry stops matching and does nothing.
+3. **Counted.** Every entry says how many records it must change (`expect`).
+   - 0 matched → warning `ACCESS_CORR_NO_MATCH`: the source was fixed, or the file changed. Review the entry, and remove it if Kia fixed the data.
+   - More than expected → issue `ACCESS_CORR_TOO_BROAD`, and **nothing is changed**: the selector is too wide.
+4. **Keyed on content, never on the Excel row number.** Row numbers change between files; part number + model + current value don't.
+5. **Originals kept, every change logged** (G-02, G-06): correction id, source row, column, old value, new value, reason, who confirmed it.
+6. **Reported, not hidden.** The correction log is also the list of errors to send back to Kia.
+
+**Actions** (one function each; the list can grow):
+
+| Action | What it does | Example |
+|---|---|---|
+| `replace_text` | Replaces a whole-word text inside a value | `(6P)` → `(7P)` in `description_fr` |
+| `set_value` | Sets the whole value | A wrong MSRP, once confirmed |
+| `exclude` | Takes the record out, with its reason; counted in the reconciliation | Placeholder part number `TBD` (R-09) |
+
+**Where it runs:** stage 1, right after staging and before the duplicate check (design, step 4). The column names are the pipeline's by then, and the originals are already kept. Corrections then reach every later step: two records that a correction makes identical are removed as copies; a corrected price is what the labour backfill compares; a corrected year range is what the year checks see. Generic rules (year swap R-06, repeated trims R-10, vehicle-file trim readings) stay in their own steps: they apply to any record that matches a pattern, while a correction is one confirmed fact.
+
+```yaml
+corrections:
+  - id: C-001
+    action: replace_text
+    column: description_fr
+    where: {part_number: DOH14AP100}
+    when: {description_en: {contains: "(7P)"}}   # only while the English says 7-passenger
+    find: "(6P)"
+    replace: "(7P)"
+    expect: 1
+    reason: The French says 6P, but the part is the 7-passenger carpet mat (the 6P mat is DOH14AP000)
+    verified_by: Pax M.
+    verified_on: 2026-12-24
+
+exclusions:
+  - id: X-001
+    action: exclude
+    where: {part_number: {matches: "^TBD$"}}     # case ignored
+    reason: Placeholder part number; not a real part (R-09)
+    expect: any                                    # a pattern rule: counted, no fixed number
+    verified_by: Pax M.
+    verified_on: 2026-12-24
+```
+
+**April 2026:** C-001 changes 1 value (row 2145). X-001 excludes 5 records.
+
+**Open (R-22-Q1):** row 2146, `DOF14AC200RBQ`, is the mirror case: English `CARPET MATS (6P)`, French `TAPIS DE PLANCHER (7P)`. Rows 2145 and 2146 sit next to each other, and their French descriptions look **swapped**. A second correction, C-002 (`(7P)` → `(6P)` on `DOF14AC200RBQ`), is drafted in `corrections.yaml` but commented out until confirmed.
+
+**Related check:** a passenger count that differs between the English and French descriptions of a record (`6P` vs `7P`) is a DQ issue. It found these two records. Once a record is corrected, its issue becomes information ("corrected by C-001").
 
 ---
 
@@ -308,9 +392,9 @@ These point to missing data and to the business questions to ask (are we missing
 | Step | What happens | Rules |
 |---|---|---|
 | 1 | Read the sheet with all columns as text, record the file name and Excel row number on every record; drop the ignored columns | R-01, section 10 |
-| 2 | Clean column names; keep text values as they come | G-06, R-14 |
+| 2 | Clean column names; keep text values as they come; then apply the corrections and exclusions | G-06, R-14, R-22 |
 | 3 | Remove repeated records; tag records that differ only in description | R-11 |
-| 4 | Flag TBD records as warnings; check column completeness | R-09, R-15 |
+| 4 | Flag TBD comment records as warnings (placeholder part numbers are already excluded in step 2); check column completeness | R-09, R-15 |
 | 5 | Validate the part number (enforced rules only), then the descriptions (EN and FR present), then the model (availability), then the years and numbers | G-05, R-01, R-05, R-07 |
 | 6 | Correct the reversed year ranges | R-06 |
 | 7 | Fill blank essential values from matching records; anything left blank is incomplete | R-02, R-03, R-04 |
@@ -369,3 +453,20 @@ Findings that still need a decision (details in [finding/notes_dump.md](finding/
 | 2026-12-01 | F1 | Catalogue duplicates deleted; one record per vehicle. |
 | 2026-12-01 | F2 | Catalogue description split into model and trim, by the model fetch module in the full product. |
 | 2026-12-01 | F3 | Catalogue name differences resolved through the keyword structure and aliases; coverage reported both ways (vehicles without accessories, accessories without vehicles). |
+| 2026-12-22 | F1 | A catalogue line is one vehicle SKU, identified by description + model number; `Style_ID` and `Package` not used. Duplicates on description + model number deleted: 374 lines remain in 2025+. Every model number of a description is attached. |
+| 2026-12-22 | 001-D1 | Year window `current_year - 1` (2025 today), set in `config/pipeline.yaml` for the catalogue and the accessories. |
+| 2026-12-22 | 001-D3, A1 | Labour backfill: same part on the same vehicle (model + submodel through the config), same MSRP (+ dealer cost), a shared trim, whole file searched; the rest set aside. |
+| 2026-12-22 | 001-D4, A5 | TBD records (placeholder part number or TBD comment) quarantined and reported as data warnings. |
+| 2026-12-22 | 001-D6, C1 | Vehicle identification and model number attachment come from the config (`config/vehicles/*.yaml`); draft for the user's review. |
+| 2026-12-22 | 001-D6 review | Confirmed by Pax M.: Telluride 2026 and EV6 2026 not available; not offered in 2025: Carnival HEV SX, K4 EX Premium, Sorento HEV/PHEV LX, Sportage PHEV EX (`verified` entries). EV9 2025 accessory `GT` = Land w/GT-Line Pkg (`accessory_readings`). Gas Sorento 2026–2027 is a catalogue gap. Soul offered until 2025; Niro 2027 left open. EV4 `GTL Premium` is no longer read as GT-Line Limited: flagged for manual check. |
+| 2026-12-22 | 001-D6 review | Confirmed by Pax M.: K4 Hatchback `GTL` = GT-Line Turbo and `GTL Limited` = GT-Line Turbo Limited (2026 vehicle list, same 8 model numbers as the catalogue); Seltos `SX Turbo` = SX. Turbo is kept only where a description or name states it, never inferred. |
+| 2026-12-22 | 001-D7 | Export = VW's 9 columns plus the French columns `DescriptionFR` and `CommentsFR`. |
+| 2026-12-23 | 001-D6 | EV4 accessory trim `GTL Premium FWD` = catalogue `GT-Line Limited FWD`, standardized during accessory cleaning with model / trim / year-specific instructions (`accessory_readings` in the vehicle file). |
+| 2026-12-23 | R-21 | Catalogue vehicles with no accessories are reported as information, not issues. |
+| 2026-12-23 | 001-D3 | Labour backfill plan approved. Open: run it on records or after the trims are exploded (001-D3b). |
+| 2026-12-23 | 001-D5 | Exact trim + package; drivetrain only when named; colour ignored. |
+| 2026-12-23 | 001-D8 | R-15 threshold 20%: below → warning; completely empty comment column → DQ issue. |
+| 2026-12-23 | 001-D10 | VW's number checks; upper limits left empty. |
+| 2026-12-23 | 001-D3b | Labour backfill runs on trim rows, in a separate transform stage: stage 1 cleans the whole file (record level), stage 2 explodes trims, fills, applies the year window, then sets aside. R-02 trim rule is now "same standard trim"; R-04 adds partial records. |
+| 2026-12-24 | R-22 | Corrections layer: confirmed fixes in `config/corrections.yaml`, applied right after staging. C-001: `DOH14AP100` is 7-passenger; its French `(6P)` becomes `(7P)` (Pax M.). Open: C-002 for `DOF14AC200RBQ` (R-22-Q1). |
+| 2026-12-24 | R-09 | Placeholder part numbers (`TBD`) are not legitimate data: excluded by the corrections layer (X-001), not quarantined. Comment-TBD records (`ETA TBD`) stay quarantined (001-D4). |

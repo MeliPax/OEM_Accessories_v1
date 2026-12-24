@@ -1,0 +1,54 @@
+# Option sets for the Kia EV9: what each year range can have.
+# Drafted 2026-12-22 from datasets/kia_models_catalogue.csv (model years 2025+, 374 unique lines), one set per
+# run of consecutive years with the same options, then checked against public Kia Canada sources (see NOTES).
+# Rules (as VW): values are normalized keyword values (keywords.yaml); a category that is not listed means
+# "not offered"; years are inclusive. interior, exterior_colour, battery_range and generation are never
+# listed: they are not used for matching. drivetrain / transmission / seating are checked only when named.
+
+make: Kia
+model: EV9
+
+# drafted = built from the catalogue, not yet checked by a person; set reviewed (with who / when) once checked
+status: drafted
+reviewed_by:
+reviewed_on:
+
+# NOTES (for review)
+# - N1 2025: Light RWD, Wind RWD, Land AWD + Plus / Premium / GT-Line packages. No GT trim: the EV9 GT launched in
+#      Canada as a 2026 (motorillustrated.com). The accessory file's 2025 "GT" is the Land w/GT-Line Pkg
+#      ("EV9 Land w/GT-Line Pkg", e.g. DOW6YBZ7ZBS0HH290): confirmed by Pax M. 2026-12-22 (accessory_readings below).
+#      All 57 parts listing "GT" for 2025 also list "Land AWD GT-Line Pack", so this changes no attachment: it
+#      removes a false trim-not-offered warning.
+# - N2 2026 adds GT; packages unchanged (Plus, Premium, GT-Line per cargurus.ca / autotrader.ca).
+# - N3 2027: the catalogue splits packages by seating (6P / 7P) and adds "Plus Nightsky". Not confirmed by a public
+#      Canadian source yet. No 2027 EV9 parts in the accessory file.
+
+option_sets:
+  - years: [2025, 2025]
+    trim: [Land, Light, Wind]
+    package: [GT-Line, Plus, Premium]
+    drivetrain: [AWD, RWD]
+
+  - years: [2026, 2026]
+    trim: [GT, Land, Light, Wind]
+    package: [GT-Line, Plus, Premium]
+    drivetrain: [AWD, RWD]
+
+  - years: [2027, 2027]
+    trim: [GT, Land, Light, Wind]
+    package: [GT-Line, Plus, Premium]
+    appearance_package: [Nightsky]
+    seating: [6-Passenger, 7-Passenger]
+    drivetrain: [AWD, RWD]
+
+# Kia addition (not in VW): standardizes an accessory trim name for this model, during accessory cleaning.
+# trim = the whole trim text as written in the accessory file (case ignored); read_as replaces it before parsing
+# and is parsed with keywords.yaml as usual. years is optional: without it the reading applies to every year.
+accessory_readings:
+  # N1
+  - years: [2025]
+    trim: GT
+    read_as: Land w/GT-Line Pkg        # -> trim Land, package GT-Line
+    reason: In 2025 the accessory file's "GT" is the Land with the GT-Line package; the GT trim starts in 2026
+    verified_by: Pax M.
+    verified_on: 2026-12-22

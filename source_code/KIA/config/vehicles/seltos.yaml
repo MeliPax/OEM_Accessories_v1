@@ -1,0 +1,32 @@
+# Option sets for the Kia Seltos: what each year range can have.
+# Drafted 2026-12-22 from datasets/kia_models_catalogue.csv (model years 2025+, 374 unique lines), one set per
+# run of consecutive years with the same options, then checked against public Kia Canada sources (see NOTES).
+# Rules (as VW): values are normalized keyword values (keywords.yaml); a category that is not listed means
+# "not offered"; years are inclusive. interior, exterior_colour, battery_range and generation are never
+# listed: they are not used for matching. drivetrain / transmission / seating are checked only when named.
+
+make: Kia
+model: Seltos
+
+# drafted = built from the catalogue, not yet checked by a person; set reviewed (with who / when) once checked
+status: drafted
+reviewed_by:
+reviewed_on:
+
+# NOTES (for review)
+# - N1 2025-2026: LX (FWD/AWD), EX (FWD/AWD), EX Premium, SX, X-Line. The accessory file's "SX Turbo" is read as
+#      SX, confirmed by Pax M. 2026-12-22. Turbo is never inferred (not from the engine code either): a vehicle is
+#      turbo only when its description or name says so, and no Seltos description does.
+# - N2 2027: new generation. Kia Canada pricing lists LX FWD to X-Line Limited AWD; the catalogue has LX, EX,
+#      EX Premium, X-Line, X-Line Limited (no SX). One source mentions a GT-Line, which isn't in the catalogue.
+#      A hybrid (LX, EX, X-Line) is announced for later: not in the catalogue yet.
+# - N3 SX interior colours are separate SKUs; interior is never used for matching.
+
+option_sets:
+  - years: [2025, 2026]
+    trim: [EX, EX Premium, LX, SX, X-Line]
+    drivetrain: [AWD, FWD]
+
+  - years: [2027, 2027]
+    trim: [EX, EX Premium, LX, X-Line, X-Line Limited]
+    drivetrain: [AWD, FWD]

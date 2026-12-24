@@ -1,0 +1,60 @@
+# Option sets for the Kia Sportage: what each year range can have.
+# Drafted 2026-12-22 from datasets/kia_models_catalogue.csv (model years 2025+, 374 unique lines), one set per
+# run of consecutive years with the same options, then checked against public Kia Canada sources (see NOTES).
+# Rules (as VW): values are normalized keyword values (keywords.yaml); a category that is not listed means
+# "not offered"; years are inclusive. interior, exterior_colour, battery_range and generation are never
+# listed: they are not used for matching. drivetrain / transmission / seating are checked only when named.
+
+make: Kia
+model: Sportage
+
+# drafted = built from the catalogue, not yet checked by a person; set reviewed (with who / when) once checked
+status: drafted
+reviewed_by:
+reviewed_on:
+
+# NOTES (for review)
+# - N1 Gas 2025-2027: LX (FWD/AWD), EX, EX Premium, X-Line, X-Line Limited. Matches Kia Canada's 2026 lineup.
+# - N2 HEV: 2025 EX, SX; 2026-2027 EX, EX Premium, SX (Kia Canada June 2025 release: EX, EX Premium, SX HEV). The
+#      accessory file lists only EX and SX for HEV, so HEV EX Premium gets no parts (reported in coverage).
+# - N3 PHEV 2025: the catalogue has EX Premium and SX only (no EX); the accessory file lists EX and SX. Confirmed by
+#      Pax M. 2026-12-22: no 2025 PHEV EX (verified entry below). 2026-2027: EX, EX Premium, SX (matches the Kia Canada release).
+# - N4 The 2025 X-Line and X-Line Limited have 3 model numbers each (14- and 17-character forms): all are attached.
+
+option_sets:
+  # --- Sportage (gas)
+  - years: [2025, 2027]
+    trim: [EX, EX Premium, LX, X-Line, X-Line Limited]
+    drivetrain: [AWD, FWD]
+
+  # --- Sportage HEV
+  - submodel: HEV
+    years: [2025, 2025]
+    trim: [EX, SX]
+    drivetrain: [AWD]
+
+  - submodel: HEV
+    years: [2026, 2027]
+    trim: [EX, EX Premium, SX]
+    drivetrain: [AWD]
+
+  # --- Sportage PHEV
+  - submodel: PHEV
+    years: [2025, 2025]
+    trim: [EX Premium, SX]
+    drivetrain: [AWD]
+
+  - submodel: PHEV
+    years: [2026, 2027]
+    trim: [EX, EX Premium, SX]
+    drivetrain: [AWD]
+
+verified:
+  # N3: confirmed by Pax M. 2026-12-22
+  - submodel: PHEV
+    years: [2025]
+    never_offered:
+      trim: [EX]
+    reason: The 2025 Sportage PHEV was sold as EX Premium and SX only; EX starts in 2026
+    verified_by: Pax M.
+    verified_on: 2026-12-22

@@ -1038,7 +1038,7 @@ Each vehicle appears twice.
 
 **Question raised:** De-duplicate on load (in the notebook, assign the result of `remove_duplicates`).
 
-> **Decision (2026-12-01) — rules R-18:** Duplicates are deleted, keeping one record for each vehicle.
+> **Decision (2026-12-01) — rules R-18:** Duplicates are deleted, keeping one record for each vehicle. **Updated 2026-12-22:** each line is one vehicle SKU, identified by `Description` + `ModelNumber` (case ignored); `Style_ID` and `Package` are not used. Lines with the same description and model number are duplicates (2025+: 752 lines, 374 after removal). Every model number of a description is attached.
 
 
 #### F2. Catalogue: model name only inside Description
