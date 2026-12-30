@@ -40,6 +40,13 @@ models:
 # Alternate spellings -> the standard name. One list shared by both datasets (catalogue and accessories),
 # applied while cleaning, before parsing; whole words, case ignored, IN THIS ORDER (top to bottom).
 # Repeated words are removed after the aliases: "Sorento Hybrid EX HEV AWD" -> "Sorento HEV EX HEV AWD" -> "Sorento HEV EX AWD".
+#
+# Rules R-28 (standardization step): each entry is a KEYWORD (a word or phrase), never a whole description, so one entry
+# fixes every line that uses it:
+#   Sportage Plug-In Hybrid EX Premium AWD -> Sportage PHEV EX Premium AWD   (Plug-in Hybrid: PHEV)
+#   Sportage Hybrid EX Premium AWD         -> Sportage HEV EX Premium AWD    (Hybrid: HEV)
+# The cleaning step rewrites the values in the data (accessory model and trim columns, catalogue Description) and logs
+# every change with its source row. Add a new abbreviation here; no code changes.
 
 aliases:
   Sortento: Sorento               # catalogue 2027: all 6 Sorento lines are spelled "Sortento" (finding F3)

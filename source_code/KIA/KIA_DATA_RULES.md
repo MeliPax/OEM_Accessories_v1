@@ -4,6 +4,8 @@ The confirmed rules for processing the Kia accessory file (`KIA <yyyymm> Accesso
 
 Findings behind each rule, with example records: [finding/notes_dump.md](finding/notes_dump.md). Finding IDs (A1, A4…) refer to that file.
 
+**Row numbers** in this document are **Excel rows** of sheet `Accy List` (header on row 1). The analysis notebook's `source_row` is the pandas index, which is the Excel row − 2: Excel row 2147 is `source_row` 2145.
+
 **Status of each rule**
 
 | Status | Meaning |
@@ -27,6 +29,7 @@ Rules marked **(all OEMs)** apply to every OEM pipeline, not only Kia.
 | G-05 | **Checks run in order of importance**: unique/identifying columns first (part number), then description, then numeric columns. A record is reported against the most important column that fails. **(all OEMs)** | Confirmed |
 | G-06 | **The original values are kept** next to every corrected or filled value, so each change can be audited. **(all OEMs)** | Confirmed |
 | G-07 | **Case is ignored in every comparison**: matching records (R-02), duplicate checks (R-10, R-11), model and trim lookups against the config (R-07), and column names. Only the comparison ignores case; the values themselves are not changed. **(all OEMs)** | Confirmed |
+| G-08 | **Every row keeps its source row, from reading to output.** No step renumbers rows: filtering, removing copies and excluding records keep the original row number, and every row produced by an expansion (years, trims) carries the row of the record it came from. This is what makes G-02 possible. **(all OEMs)** *(Added 2026-12-29: the notebook's `remove_duplicates` reset the index, which shifted every later row by the number of rows removed before it.)* | Confirmed |
 
 ### Essential columns, in check order (G-04, G-05)
 
@@ -159,6 +162,31 @@ model_availability:        # one entry per model name as written in the source
   # ...
 ```
 
+### R-23 Year window: which records and years are in scope (all OEMs) — Confirmed 2026-12-29
+
+The data is limited to the model years in scope: a **minimum year** and an optional **maximum year** (none = no upper limit). The window itself is set in `config/pipeline.yaml` (001-D1: `current_year - 1`, so 2025 and later today).
+
+| Case | Rule |
+|---|---|
+| A record's year range **reaches** the window | **Kept.** `2023–2025` is kept for a 2025 minimum: its 2025 is in scope. |
+| A record's range is entirely outside the window | Removed from scope. Not an error, not reported. |
+| The range is typed backwards (`2026–2024`) | Judged the right way round, so it isn't dropped by mistake. R-06 then swaps it. |
+| A year is blank or not a number | **Kept**, and counted: the window can't judge it, and R-06 isolates it as `invalid_year`. Never dropped silently (G-01). |
+| The years are expanded (one row per year) | Only the years **inside** the window are kept: the `2023–2025` record gives a 2025 row only. |
+
+Filtering never renumbers rows (G-08).
+
+**The filter runs after the years are expanded, never at load time** *(Pax M., 2026-12-29: "more logical… that way we minimize error")*. Each row is then one year, so the filter is a plain test on a single value:
+- Only years in scope are kept. A 2023–2025 record gives its 2025 row and nothing else, with no partial ranges to clip.
+- Reversed and invalid ranges have already been handled by R-06 and the year expansion, so the filter doesn't have to second-guess them.
+- Every record is still read, cleaned and checked on the whole file first, so older records stay available as labour sources (R-02). Example: `CVF40AK020` (EV6 PE 2025–2026, row 2140) takes its hours from EV6 records for 2022–2023 (row 2016) and 2024 (row 2087). Filtering at load time would have removed both.
+
+**Where:**
+- **Analysis notebook:** `filter_by_year(yearly_df, MIN_YEAR, MAX_YEAR, from_col='Year', to_col='Year')`, right after `expand_years` on the fixed years. The function can also filter by a year range (`model_year_from` / `model_year_to`, overlap test) if a record-level filter is ever needed.
+- **Pipeline:** stage 1 only tags the records that reach the window; stage 2 keeps the years in the window after the labour backfill (001-D3b, step 14).
+
+**April 2026, minimum 2025, no maximum:** 6,963 year rows from 2,461 records; **2,543 kept** (2025 and 2026), 4,420 removed. After the trim expansion: 10,300 trim rows.
+
 ---
 
 ## 5. Trims and orphaned records
@@ -205,12 +233,32 @@ tbd_records:
 - 2 are in development (`TBD` cargo tray and mud flaps on K4 Hatchback 2026, rows 2273 and 2293): **warnings**.
 - 6 are **DQ issues**: `DWH46AP000` ×4 on Sportage HEV/PHEV, `000AM481004` on Stinger, and `9999611001` on Stinger.
 
-### R-10 Repeated trim in one record: remove before expanding (all OEMs) — Confirmed
+**Validated 2026-12-29 (Pax M., analysis notebook, issue `orphaned_no_trim`):** the records with no trims are genuinely missing their trim applicability. They are set aside and sent to Kia to advise. In the 2025+ window that leaves the 4 `DWH46AP000` records (Sportage HEV, HEV PE, PHEV, PHEV PE); the two Stinger records are older, and the two `TBD` records are excluded (X-001).
+
+**Placeholder records in the output (Pax M., 2026-12-29):** records with part number `TBD` are ignored by the processing but **reported in the output**, in the list of excluded records, so Kia sees which parts still need a number.
+
+### R-10 Repeated trim in one record: remove the copy, report the record (all OEMs) — Confirmed, changed 2026-12-29
 
 Before a record is copied once per trim, its list of trims is cleaned: a trim that appears more than once is kept **once**. This is treated as a copy error. It's tagged `duplicate_trim_removed` and logged; it is not a DQ issue.
 
 - Trims count as the same when they're identical after removing leading, trailing and double spaces, **ignoring case** (G-07): `LX` and `lx` are the same trim. The first spelling is kept.
 - Examples (finding A10): rows 872 and 949, `DWF21ACA00CA`, `X-Line Limited` twice; row 2426, `H9H22AP100`, `LX` twice.
+
+**Changed 2026-12-29 (Pax M.): the copy is still removed, but the record is also reported for review.** A trim typed twice may be a copy, or a slip that hides a trim that is missing from the list. Removing the copy silently would lose that question. So:
+
+1. The trim is kept **once**, the first spelling and column (e.g. `trim_4`); the copy (e.g. `trim_6`) is removed. This guarantees one row per part, vehicle, year and trim within a record.
+2. The kept row is tagged `duplicate_trim_removed` (what was done) and `duplicate_trim_in_row` (what to check), and the removed copy is logged with its trim column.
+3. The record is listed in the DQ report as a **warning** with the question for Kia: *"Trim repeated in this record: is another trim missing?"* It is still processed and exported.
+
+| Excel row | Part | Vehicle, years | Trim columns | In 2025+ |
+|---|---|---|---|---|
+| 872 | `DWF21ACA00CA` | Sportage PE 2026 | trim_3 X-Line, trim_4 X-Line Limited, **trim_6 X-Line Limited** | Yes |
+| 949 | `DWF21ACA00CA` | Sportage 2023–2025 | trim_3 X-Line, trim_4 X-Line Limited, **trim_6 X-Line Limited** | Yes (2025) |
+| 2426 | `H9H22AP100` | Rio/Rio5 2018–2022 | trim_1 LX, **trim_5 LX**, trim_6 S | No |
+
+This removes the duplicate **within one record** only. The same part, vehicle, year and trim coming from **two different records** is a separate check (R-24).
+
+*Prototype:* `expand_trims` in the analysis notebook, 2026-12-29. On the 2025+ years it drops 2 trim rows: Sportage PE 2026 (row 872) and Sportage 2025 (row 949).
 
 ---
 
@@ -225,6 +273,31 @@ Repeated records are removed **after each key transformation step**:
 
 - A record is a repeat when **every column is identical** to an earlier record, ignoring case (G-07). The first is kept, the repeat is removed, and the removal is logged with both source rows.
 - **Records that differ only in description are kept as they are.** Neither description is changed (R-03). Both records are **tagged `description_variation` and reported in the DQ report**, so someone can check them. Example (finding A11): `DOH14AP100` EV9 2024–2026, `COMPLETE ASSY-CARPET MATS (7P)` and `CARPET MATS (7P)`, rows 2147 and 2150. Both stay.
+
+### R-24 The same fitment must come from one record (all OEMs) — Check confirmed; one case open
+
+After the trims are expanded, each **fitment** (part number + vehicle + model year + standard trim, case ignored) should come from **one** record. When two or more records give the same fitment, the part would be listed twice for the same vehicle. The rows are flagged `same_part_vehicle_trim_in_other_row`. Copies inside one record are R-10's job; this check is across records.
+
+**How to verify a flag:** put the flagged rows side by side, sorted by part, vehicle, year, trim and source row, and compare every other column. The notebook's summary table counts, for each fitment, how many records give it and which columns differ (`differs_in`).
+
+The checks run in layers, from safest to the one that needs a person:
+
+| Layer | The records… | Handling | Status |
+|---|---|---|---|
+| 1 | are identical in every column (case ignored) | One is kept; the copy is removed and logged (R-11) | Confirmed |
+| 2 | differ **only in description** | Both kept, tagged `description_variation`, reported (R-11) | Confirmed |
+| 3 | differ in **price, dealer cost or labour hours** | Open (R-24-Q1). Until decided: both kept, reported as a DQ issue for Kia | Open |
+| — | share a **placeholder part number** (`TBD`) | Not a fitment: different real parts that look alike. Excluded before this check (R-09, X-001) | Confirmed |
+
+**April 2026 (analysis notebook):**
+- Before the corrections layer: 34 rows (16 fitments, 5 records). They came from two causes: the `DOH14AP100` description variants (layer 2, rows 2147 and 2150) and three different `TBD` parts on K4 Hatchback 2026 (excluded by X-001).
+- After the source file was edited by hand (R-22-Q2): the `DOH14AP100` pair became identical and is removed as a copy (layer 1). The 10 remaining flags are all `TBD` rows. With X-001 applied: **0**.
+
+**Open (R-24-Q1):** what to do in layer 3. Pax M.'s note from the analysis (2026-12-29): *"Since the goal is to make sure that we are not duplicating, we will make this pass as long as the price, labour hours, and description are different… make it a layered sequence of checks."* Two readings:
+- (a) Records that differ in price or labour are **different offers** and both pass.
+- (b) Records with the **same** price, labour and description are the same offer and one is kept; any difference is a conflict for Kia.
+
+Not seen in the April 2026 file yet, so no record is affected today.
 
 ---
 
@@ -265,7 +338,7 @@ column_completeness:          # minimum share of records with a value
 
 ### R-16 Alias tables for trims and models (all OEMs) — Confirmed
 
-An **alias table** maps every name written in the data to one standard name, so the same trim or model written differently (finding C1: `EX Prem` / `EX Premium`, `GTL` / `GT-Line`, `Pkg` / `Pack`) is treated as one. It applies to trim names, model names and any other name used for matching. The source value is kept; the standard name is added next to it (G-06).
+An **alias table** maps every name written in the data to one standard name, so the same trim or model written differently (finding C1: `EX Prem` / `EX Premium`, `GTL` / `GT-Line`, `Pkg` / `Pack`) is treated as one. It applies to trim names, model names and any other name used for matching. The source value is kept; the standard name is added next to it (G-06). *For Kia, the model aliases are applied to the data itself as a cleaning step: see R-28.*
 
 ```yaml
 aliases:
@@ -279,6 +352,50 @@ aliases:
 ### R-17 A trim with a package is a valid trim — Confirmed
 
 Package values in the trim columns (e.g. `Land AWD GT-Line Pkg`; finding C3) are **valid trims**: the trim plus its package identifies the vehicle exactly. They're kept as trim values, standardized only through the alias table (R-16).
+
+### R-25 One trim cell holds one trim; `+` is part of the name (all OEMs) — Confirmed 2026-12-29
+
+Each trim column holds **one trim**. A trim text can carry configuration detail with it (transmission, drivetrain, package), which is read into separate standard values by the trim reading (R-16, R-17; design section 6). It is never split into several trims.
+
+- **`+` is part of a trim name, not a separator.** Validated by Pax M. on the April 2026 file. Every value the notebook flagged as `possible_multiple_trims_in_cell` is a single trim: `LX+`, `EX+`, `SX+`, `Premium +`, `Wind +`, `LX+ MT`, `LX+ IVT` (`MT` / `IVT` are the transmission).
+- `Premium +` and `Wind +` are spelled with a space; the alias table maps them to the standard names (R-16).
+- A cell is suspected of holding several trims only when it contains `,`, `;`, `/` or the word `and`. These would be reported for review, not split automatically. None in the April 2026 file.
+
+*To update:* the notebook's `expand_trims` still flags `+` (1,105 trim rows in 2025+, all false alarms). It should flag only the separators above.
+
+### R-28 Vehicle names are standardized while cleaning, from the config, keyword by keyword (all OEMs) — Confirmed 2026-12-29
+
+**Rule (Pax M., 2026-12-29):** abbreviations and spelling variants in vehicle names are replaced by the standard name **during data cleaning**, on **both datasets**, so the same vehicle is written the same way everywhere:
+
+| Dataset | Columns | When |
+|---|---|---|
+| Accessory file | `model` and every trim column | Right after reading and renaming columns, before the duplicate check (R-11) |
+| Vehicle catalogue | `Description` | Right after the catalogue duplicates are removed (R-18), before matching |
+
+**Config driven, by keyword.** The replacements live in `config/models.yaml` → `aliases`. Each entry is a **keyword** (a word or phrase), **never a whole description**. One entry fixes every line that uses the word:
+
+| Entry | Example (catalogue 2026) |
+|---|---|
+| `Plug-in Hybrid: PHEV` | `Sportage Plug-In Hybrid EX Premium AWD` → `Sportage PHEV EX Premium AWD` |
+| `Hybrid: HEV` | `Sportage Hybrid EX Premium AWD` → `Sportage HEV EX Premium AWD` |
+| `Sortento: Sorento` | `Sortento HEV LX AWD` → `Sorento HEV LX AWD` (2027) |
+| `HB: Hatchback` | `K4 (HB) EX IVT` → `K4 (Hatchback) EX IVT` |
+| `Niro HEV: Niro` | accessory model `Niro HEV` → `Niro` (plain Niro is the hybrid) |
+
+How it's applied:
+1. Whole words only, case ignored, in the order of the config ("Plug-in Hybrid" must stay above "Hybrid").
+2. A standard name written twice is kept once: `Sorento Plug-in Hybrid EX PHEV AWD` → `Sorento PHEV EX PHEV AWD` → `Sorento PHEV EX AWD`.
+3. Nothing else changes: case, spacing and punctuation stay as they come (R-14).
+4. The original value is kept next to the new one in one column, `standardized_from` (e.g. `model: Niro HEV`), so each row shows what it was (G-06). It is a single column so that no new `trim_…` column appears for the trim expansion to read as a trim.
+5. Every change is logged: source row, column, original, standardized, rules applied (G-02).
+6. The duplicate check compares the standardized values and ignores `standardized_from`, so two records that differ only in spelling are removed as copies.
+7. A new abbreviation is added to `models.yaml`, not to the code.
+
+The trim readings (`EX Prem` → `EX Premium`, `GTL` → `GT-Line`, interiors, packages) stay in `keywords.yaml`. They are applied when a description is read into categories for matching (R-26), and the text isn't rewritten.
+
+**April 2026 files:** 77 accessory rows (`Niro HEV` → `Niro`), 73 catalogue lines (all years; e.g. 8 Sportage Hybrid / Plug-In Hybrid lines for 2026, 16 K4 hatchback lines). The matching result doesn't change (it already read these names through the config): the 3 Sportage HEV / PHEV `EX Premium` lines get no parts **because the accessory file lists only `EX` and `SX` for every Sportage HEV and PHEV year**, not because of the abbreviation (R-21, R-26-Q1).
+
+*Prototype:* `standardize_vehicle_names` in the analysis notebook, 2026-12-29, tested on pandas 2.2.2 and 3.0.5.
 
 ---
 
@@ -300,6 +417,10 @@ After this step, a model number with more than one description or more than one 
 
 A description can have several model numbers (108 in 2025+, e.g. `7GW5YCZ7ZGG097` and `7GW5YCZ7ZBS0GG097`). Each is its own SKU, and all of them get the description's parts.
 
+**At most two model numbers per SKU (Pax M., 2026-12-29).** Kia may switch a vehicle to a new model number and keep the old one, so **one or two numbers on a line (same description and year) are valid and not flagged**, whether the two look alike (`HSB8J9A1JGG0NY` / `HSB8J9A1JBS0GG0NY`) or not (`HSB8J9A1JHH380` / `HSB8J9A1JBS0HH408`). **More than two is a DQ error.** The numbers are still attached (no part is lost), but the line is reported to Kia. In 2025–2026 that's 6 Sportage lines, all with 3 numbers: X-Line AWD and X-Line Limited (both interiors), 2025 and 2026.
+
+**Confirmed 2026-12-29 (Pax M.):** these 6 lines are legitimate. Their numbers are **different styles of the same trim**; the catalogue extract has no style column (`Style_ID`) yet, so they look like one line with three numbers. All their numbers are attached. The check stays in the QA report (as a warning, with this note) until the style column is added; the limit of 2 is then expected to apply per style. *Not decided yet: whether the rule becomes "at most 2 numbers per style" once `Style_ID` is available.*
+
 ### R-19 Catalogue description is decomposed into model and trim — Confirmed
 
 The catalogue's `Description` (e.g. `Sorento Hybrid EX AWD`) is split into **model** and **trim** (finding F2). In the full product this is done by the **model fetch module**, which manages the model catalogues as a separate service; the Kia script uses its output.
@@ -317,6 +438,77 @@ Every run reports, within the years in scope:
 These point to missing data and to the business questions to ask (are we missing data? which models, years or trims?). They're reported, not fixed.
 
 Catalogue vehicles with no accessories are **information, not issues** (Pax M. 2026-12-23): the catalogue can be ahead of the accessory file. Today the accessory file has no 2027 data at all.
+
+### R-26 An accessory vehicle maps to many catalogue lines, through model + trim (all OEMs) — Reviewed 2026-12-29
+
+**The relationship is one-to-many** (Pax M., 2026-12-29). The accessory file names a **model** (`Carnival HEV`) in one column and its trims in the trim columns. The catalogue has no separate model column: model and trim are both inside `Description` (`Carnival HEV EX`, `Carnival HEV LX+`, `Carnival HEV SX+`). So one accessory model covers several catalogue lines, and one accessory (model, year, trim) can cover several lines too:
+
+| One accessory trim covers several lines when… | Example | Handling |
+|---|---|---|
+| The catalogue splits by interior or exterior colour | Sportage 2025 `EX Premium` → `EX Premium AWD (Black Int.)` and `(Red Int.)` | All attached; colour is never matched (001-D5) |
+| The accessory names no drivetrain | Seltos 2025 `EX` → `EX FWD` and `EX AWD` | All attached; drivetrain only checked when named (001-D5) |
+| A line has two model numbers (old and new) | `Carnival EX` 2025 → `HSB8J9A1JGG0NY` and `HSB8J9A1JBS0GG0NY` | All attached (R-18, 001-D2); more than two is an error |
+
+**Matching is done on model + year + trim, never on the model alone.** A model-only search on `Description` is not reliable:
+- A plain name found inside a longer one picks up the wrong model: `Sportage` would also find every `Sportage HEV …` and `Sportage PHEV …` line, and `K4` every `K4 (HB) …` line. The catalogue description must be split into model, submodel and trim first (R-19), then compared part by part.
+- Names must be read through the config before comparing: `PE` is dropped (`Carnival PE` = `Carnival`). **`PE` = Product Enhancement**, Kia's name for a mid-cycle update (facelift), **not "Premium"**: Kia's own press material names the 2024 update "Kia Sorento PE" (press.kia.com, `5523 Kia Sorento PE.pdf`), and trade press describes PE as Kia's mid-life facelift. The model year already identifies the version, so `PE` is never used for matching (`categories.yaml`: `generation`). Checked 2026-12-29 at Pax M.'s request; a Kia Canada confirmation would still be welcome. Also: `Niro HEV` = plain `Niro`, `Hybrid` = `HEV`, `Plug-in Hybrid` = `PHEV`, `Sortento` = `Sorento`, `(HB)`/`HB` = `Hatchback` (`models.yaml`), and the accessory trim readings (`GTL`, `EX Prem`, `Wind +`, `SX Turbo`, `Pkg`/`Pack`/`Package`, EV9 2025 `GT`) come from `keywords.yaml` and the vehicle files.
+- The catalogue's full-file copy must be removed first (R-18). Otherwise every line counts twice.
+
+**Review of the April 2026 files, years 2025–2026** (prototype in the analysis session, same readings as the config):
+
+| | Count |
+|---|---|
+| Accessory (model, year, trim) values | 153 (plus 6 trim rows with no trim: R-08) |
+| Matched to at least one catalogue line | **137** (9,267 of 10,294 trim rows) |
+| Matched to exactly one catalogue line | 112 (one line can still carry two model numbers) |
+| Not matched | **16** (1,027 trim rows) |
+| Catalogue lines 2025–2026 reached by an accessory | 263 of 266 |
+
+**All 16 unmatched values are confirmed cases: the accessory file lists vehicles that were not sold.** Nothing on our side can or should match them. They are reported to Kia (R-07, R-21):
+
+| Accessory value | Records | Why | Confirmed |
+|---|---|---|---|
+| Telluride 2026 (EX, SX, SX Limited, X-Line, X-Pro) | 403 | No 2026 model year in Canada | Pax M. 2026-12-22 (`telluride.yaml` N1) |
+| EV6 PE 2026 (6 trims) | 256 | EV6 not sold in Canada for 2026 | Pax M. 2026-12-22 (`ev6.yaml` N2) |
+| Sorento PHEV PE 2025 LX | 85 | 2025 PHEV sold as EX and SX only | Pax M. 2026-12-22 (`sorento.yaml` N2) |
+| Sorento HEV PE 2025 LX | 83 | 2025 HEV sold as EX and SX only | same |
+| Carnival HEV 2025 SX | 80 | 2025 hybrid sold as LX+, EX, SX+ | Pax M. 2026-12-22 (`carnival.yaml` N1) |
+| Sportage PHEV 2025 EX | 78 | 2025 PHEV sold as EX Premium and SX | Pax M. 2026-12-22 (`sportage.yaml` N3) |
+| K4 2025 EX Prem | 42 | No 2025 K4 EX Premium | Pax M. 2026-12-22 (`k4.yaml` N1) |
+
+**The other direction (information, R-21):** 3 catalogue lines get no parts, all hybrid `EX Premium`: Sportage HEV 2026 (`JWWDD5G1GEV1GG750`), Sportage PHEV 2025 (`JWWDD5G1GEV2GG612`) and 2026 (`JWWDD5G1GEV2GG752`). **Question for Kia (R-26-Q1):** Sportage PHEV 2025 is the clearest case. The accessory file lists `EX` and `SX`, the catalogue `EX Premium` and `SX`. Is the accessory file's 2025 PHEV `EX` meant to be the `EX Premium`? If yes, it becomes an `accessory_readings` entry in `sportage.yaml` and 78 records gain a vehicle. Until then the two are not linked: a trim is never guessed.
+
+**Model numbers: the check (R-18 rule, R-26-Q2 for Kia).** Each catalogue line (description + year) may have **one or two** model numbers: Kia may keep a vehicle's old number next to its new one (Pax M., 2026-12-29). Two numbers are accepted whether they look alike or not. The catalogue has two formats: 14 characters (`HSB8J9A1JGG0NY`) and 17 (`HSB8J9A1JBS0GG0NY`, often the same number with `BS0` added after the 9th character). Some valid pairs differ more: `Carnival SX` 2025 `HSB8J9A1JHH380` / `HSB8J9A1JBS0HH408`, `K4 GT-Line Turbo Limited` 2025, `Soul EX`, `EX+` and `EX Premium` 2025, `EV4 Light`, `Wind` and `Wind Premium FWD` 2026, and every Seltos 2027 line. **None of these is flagged.**
+
+What is flagged:
+
+| Check | Level | 2025–2026 lines | Examples |
+|---|---|---|---|
+| More than 2 model numbers on a line | **Error** | 6 | `Sportage X-Line AWD` 2025 (`GYWDL9A1KDD595`, `GYWDL9A1KDD650`, `GYWDL9A1KBS0DD650`); `X-Line Limited` (both interiors) 2025; the same 3 lines for 2026. *Confirmed legitimate 2026-12-29: different styles of one trim (R-18); attached, reported as a warning until `Style_ID` is in the extract* |
+| A number that isn't 14 or 17 characters | To check | 1 | `Niro EV Wind` 2026 `TOW5ZHZBS0DD1MO` (15 characters, `7Z` missing next to `TOW5ZHZ7ZBS0DD1MO`): looks like a typo |
+| A number on more than one line or year | Error (R-18) | 0 | — |
+
+The 2027 lines (no accessories yet) add 7 numbers of unusual length: `PV5 Plus Van` `7WFAZFZ7ZBS0L006` (16 characters), and six Sportage lines with a 6-character code (`SP751V` to `SP756V`) next to their 17-character number.
+
+All numbers stay attached (001-D2), so no part is lost; the flagged lines go to Kia. To ask: which number is current on the six Sportage lines with three, and is `TOW5ZHZBS0DD1MO` an error? In the notebook, `match_vehicle_skus` reports these in the audit's `number_check` column; the limit is `MAX_MODEL_NUMBERS = 2`.
+
+**In the analysis notebook (2026-12-29):** `match_vehicle_skus(vehicle_parts_df, catalogue)` replaces `match_model_years`. It reads `config/` (models, aliases, keywords, `match_rule`, `accessory_readings`), so the notebook and the pipeline use the same readings. A text with a word the config doesn't know is reported as `not read` and never matched. It returns the audit (every accessory value and every catalogue line no accessory reached, each with a reason, plus the model-number check) and `sku_map` (accessory row × model number). The catalogue is deduplicated and cut to the year window first. Tested on pandas 2.2.2 and 3.0.5. On the April files it gives the same result as an independent prototype for all 153 values, and no accessory reaches another model's line.
+
+### R-27 A combined model name means every model it names: `Rio/Rio5` (all OEMs) — Noted 2026-12-29, to build later
+
+**Assumption (Pax M., 2026-12-29):** `Rio` and `Rio5` are two different models. An accessory record whose model is `Rio/Rio5` applies to **both**: the part fits the Rio (sedan) and the Rio5 (hatchback).
+
+The data agrees:
+- **Accessory file:** 48 records name `Rio/Rio5`, model years 2018–2021 (1), 2018–2022 (4) and 2018–2023 (43). No record names `Rio` or `Rio5` alone.
+- **Catalogue:** the sedan is `Rio …` (2019–2022). The hatchback is `Rio 5-door …` up to 2022 and `Rio5 …` in 2023, the only Rio model in 2023 (no sedan that year).
+
+**What the full solution must do:**
+1. Split a combined name on `/` into its models (`Rio/Rio5` → `Rio` + `Rio5`). The record is then matched against each model separately, and a trim or year missing for one model is reported for that model only.
+2. Treat `Rio 5-door` and `Rio5` as the same model (an alias in `models.yaml`).
+3. Never treat the `/` as one combined name: today the matching normalizes `Rio / Rio5` to the single name `rio/rio5`, which matches nothing.
+4. Apply this to any OEM whose file combines models this way.
+
+**Not a priority today.** Rio's last model year is 2023, outside the 2025+ window (R-23), and `Rio/Rio5` is one of the 5 older names that aren't in the config yet (design, step 9). It is recorded here so it isn't lost when older years or a full history are processed.
 
 ---
 
@@ -368,11 +560,94 @@ exclusions:
     verified_on: 2026-12-24
 ```
 
-**April 2026:** C-001 changes 1 value (row 2145). X-001 excludes 5 records.
+**April 2026 (file as received):** C-001 changes 1 value (row 2147). X-001 excludes 5 records.
 
-**Open (R-22-Q1):** row 2146, `DOF14AC200RBQ`, is the mirror case: English `CARPET MATS (6P)`, French `TAPIS DE PLANCHER (7P)`. Rows 2145 and 2146 sit next to each other, and their French descriptions look **swapped**. A second correction, C-002 (`(7P)` → `(6P)` on `DOF14AC200RBQ`), is drafted in `corrections.yaml` but commented out until confirmed.
+**Open (R-22-Q1):** row 2148, `DOF14AC200RBQ`, is the mirror case: English `COMPLETE ASSY-CARPET MATS (6P)`, French `TAPIS DE PLANCHER (7P)`. Rows 2147 and 2148 sit next to each other, and their French descriptions look **swapped**. A second correction, C-002 (`(7P)` → `(6P)` on `DOF14AC200RBQ`), is drafted in `corrections.yaml` but commented out until confirmed.
 
 **Related check:** a passenger count that differs between the English and French descriptions of a record (`6P` vs `7P`) is a DQ issue. It found these two records. Once a record is corrected, its issue becomes information ("corrected by C-001").
+
+**Open (R-22-Q2): the April 2026 file was edited by hand.** During the analysis, two cells of the working copy (`datasets/KIA 202604 Accessories Application Chart.xlsx`) were corrected directly. Pax M.'s note: "I had to correct the data from the source file to make sure the values are consistent".
+
+| Excel row | Part | Column | As received | Now |
+|---|---|---|---|---|
+| 2147 | `DOH14AP100` (EV9 2024–2026) | Accessory Description (EN) | `COMPLETE ASSY-CARPET MATS (7P)` | `CARPET MATS (7P)` |
+| 2147 | `DOH14AP100` | Accessory Description (FR) | `TAPIS DE PLANCHER (6P)` | `TAPIS DE PLANCHER (7P)` |
+
+Effect: row 2147 is now identical to row 2150. It is removed as a copy (R-11, layer 1 of R-24), and C-001 finds nothing to change (`ACCESS_CORR_NO_MATCH`).
+
+This goes against three confirmed rules:
+- source values are not edited (R-20, R-22);
+- a description with a value is never changed (R-12);
+- every change is logged with its old value (G-02). A hand edit leaves no log, and next month's file from Kia will have the same error again.
+
+To decide:
+- (a) restore the file as received, and let C-001 fix the French with a log entry (R-11 then keeps both descriptions as a variation); or
+- (b) keep hand edits to working copies as an accepted practice, recorded in this document each time.
+
+The edit is not committed; the committed file is still as received.
+
+---
+
+### R-29 Accessories with their model numbers: the output view and its QA report (all OEMs) — Confirmed 2026-12-29
+
+**What it is (Pax M., 2026-12-29):** one table that attaches the catalogue model numbers to the accessory rows and keeps every accessory column, so the data can be read in full. Checked with a vehicle list for Sportage PHEV 2026: the accessory file's `Sportage PHEV PE` is the catalogue's Sportage PHEV, whose 2026 lines are `EX AWD` (`JWWDD5G1GEV2GG751`), `EX Premium AWD` (`…GG752`), `SX AWD w/Black Interior` (`…HH898`) and `SX AWD w/Red Interior` (`…HH899`). The accessory file lists `EX` and `SX`, so its parts go to `…GG751`, `…HH898` and `…HH899`; `EX Premium` gets none. **The same structure applies to every model.**
+
+**Rules:**
+1. **One row per accessory row × model number.** A matched accessory row (R-26) gets every model number of every catalogue line it matches: interiors, drivetrains, styles, old and new numbers.
+2. **Every model number is attached**, including lines with more than 2 numbers (styles, R-18) and numbers of unusual length. Those are reported in the QA, not dropped.
+3. **Left out of the view, listed with the reason** in a separate table (`not_attached`), one row per accessory row; a row can have several reasons:
+   - no catalogue match (the R-26 reason, e.g. `year not in catalogue`);
+   - placeholder part number `TBD` (X-001, R-09);
+   - no trim (orphaned record, R-08);
+   - missing labour hours (R-04; until the labour backfill, 001-D3b, runs in the notebook);
+   - missing French description (B3).
+4. **Two trims of one record that read as the same vehicle give one row** per part + model number. The first trim (by trim column) is kept, and the other is named in `also_listed_as`. Example: EV9 2025 `GT` and `Land AWD GT-Line Pack` (both = Land w/GT-Line Pkg, `ev9.yaml`), 57 parts.
+5. **The same part on the same model number from two different records is kept** and reported (R-24, R-24-Q1).
+
+**QA report** (one row per check, status PASS / WARN / FAIL / INFO):
+
+| Check | Fails / warns when |
+|---|---|
+| Reconciliation | accessory rows in ≠ attached + not attached |
+| Not attached, by reason | (information: counts and parts per reason) |
+| Every attached row reached the view | a kept row is missing from the view (and isn't named in `also_listed_as`) |
+| Model number and catalogue line on every row | any is blank |
+| No repeated part + model number within a record | any repeat |
+| Catalogue year = accessory year | any differs |
+| Each accessory model only reaches its own catalogue model | e.g. a Sportage part on a Sportage HEV line |
+| Each model number belongs to one catalogue line | a number on two lines |
+| Same part + model number from different records | R-24 (warning) |
+| Lines with more than 2 model numbers / numbers of unusual length | (warning, attached) |
+| No blank part number, descriptions (EN/FR), MSRP, dealer cost, labour hours | any blank (warning) |
+| Rows carrying a DQ tag, totals, coverage | (information) |
+
+**April 2026 files, 2025–2026:**
+
+| | |
+|---|---|
+| Accessory trim rows in | 10,300 |
+| Attached | 7,995 rows → **15,608 view rows**, 350 parts, 263 model numbers (of 266) |
+| Not attached | 2,305 rows: missing labour hours 1,255; year not in catalogue 659; trim not in catalogue 368; `TBD` 14; missing French 5; no trim 4 (first reason per row) |
+| EV9 trims merged | 110 rows |
+| QA | 14 pass, 2 warnings (the 6 Sportage style lines; `TOW5ZHZBS0DD1MO`), 0 fail |
+
+*Prototype:* `attach_model_numbers` in the analysis notebook (`accessory_skus_df`, `not_attached_df`, `qa_report`), 2026-12-29, tested on pandas 2.2.2 and 3.0.5.
+
+### R-30 Export: one file with the data sheets, the review and the requests to the source (all OEMs) — Confirmed 2026-12-30
+
+**What it is (Pax M., 2026-12-30):** one Excel file per run, `output/kia_accessories_<YYYYMMDD_HHMMSS>.xlsx` (git-ignored), holding the data sheets (VW layout) and the report sheets, with descriptive sheet names. Design and sheet list: [planning/ideas/002_kia_export_and_reports.md](planning/ideas/002_kia_export_and_reports.md).
+
+**Rules:**
+1. **Data sheets:** one sheet per vehicle (model + submodel), **all its years**; the VW columns plus `DescriptionFR` and `CommentsFR` (001-D7); part and model numbers written as text; sorted by part, year, model number.
+2. **`Variant`** is the catalogue line read through the config: trim, package (`<name> Pkg`), appearance package, seating, transmission, drivetrain, body style, **interior and exterior colour** (so the interior lines of one trim are told apart: `X-Line Limited Black`).
+3. **Causes, not rows:** every issue is reported once per cause (per part, per vehicle and year or trim, per record), with an id, a severity, who acts (`us` / `Kia`) and the affected rows on a detail sheet.
+4. **Each row that isn't exported is counted under exactly one cause,** its first blocking reason: placeholder part number → no trim → not in the catalogue → missing labour hours → missing French description. Nothing is asked of Kia about a vehicle that isn't sold, beyond confirming it isn't sold.
+5. **Requests to Kia** use Kia's own keys: part number, Excel row, model and trim as written in their file. Fill-in columns are shaded and last, with drop-downs for choices. Missing labour hours: **one request per part** (with the models and trims it fits and the hours known elsewhere in the file), and a **pre-filled sheet by model and trim** for when the hours differ.
+6. **Checks written with the file:** data rows = view rows; rows not exported = rows counted under causes; the row flow adds up; every request id is a cause; coverage zeros = trims with no accessories.
+
+**April 2026 files, 2025–2026:** 19 data sheets, 15,608 data rows; 50 causes (18 missing labour, 7 vehicles not sold, 4 without trims, 5 `TBD`, 3 trims with no accessories, 2 repeated trims, 1 French, 1 reversed range, 7 catalogue number warnings, 1 merge, 1 copy removed); 10 request sheets for Kia; QA 0 fail, 2 warnings.
+
+*Prototype:* `export_accessories_report` in the analysis notebook, 2026-12-30, tested on pandas 2.2.2 and 3.0.5 (identical workbooks).
 
 ---
 
@@ -392,18 +667,18 @@ exclusions:
 | Step | What happens | Rules |
 |---|---|---|
 | 1 | Read the sheet with all columns as text, record the file name and Excel row number on every record; drop the ignored columns | R-01, section 10 |
-| 2 | Clean column names; keep text values as they come; then apply the corrections and exclusions | G-06, R-14, R-22 |
+| 2 | Clean column names; keep text values as they come; standardize vehicle names from the config aliases (model and trim columns); then apply the corrections and exclusions | G-06, R-14, R-28, R-22 |
 | 3 | Remove repeated records; tag records that differ only in description | R-11 |
 | 4 | Flag TBD comment records as warnings (placeholder part numbers are already excluded in step 2); check column completeness | R-09, R-15 |
 | 5 | Validate the part number (enforced rules only), then the descriptions (EN and FR present), then the model (availability), then the years and numbers | G-05, R-01, R-05, R-07 |
 | 6 | Correct the reversed year ranges | R-06 |
 | 7 | Fill blank essential values from matching records; anything left blank is incomplete | R-02, R-03, R-04 |
 | 8 | Handle blank trims (orphaned records or all trims) | R-08 |
-| 9 | Expand by year, remove repeats, then check each year is offered for the model | R-11, R-07 |
-| 10 | Remove repeated trims within each record, apply the trim and model aliases, expand by trim, then remove repeats | R-10, R-16, R-17, R-11 |
-| 11 | Load the catalogue: remove duplicates, split description into model and trim (model fetch module) | R-18, R-19, R-20 |
-| 12 | Match accessories to catalogue vehicles; write the coverage report in both directions | R-21 |
-| 13 | Write the clean output, the DQ issues, the warnings, the alarms and the change log | G-01, G-02 |
+| 9 | Expand by year, keep only the years in the window, remove repeats, then check each year is offered for the model | R-23, R-11, R-07 |
+| 10 | Remove repeated trims within each record (logged and reported), apply the trim and model aliases, expand by trim (one trim per cell, `+` kept), remove repeats, then check that each fitment comes from one record | R-10, R-16, R-17, R-25, R-11, R-24 |
+| 11 | Load the catalogue: remove duplicates, standardize `Description` with the same aliases, split it into model and trim (model fetch module); check model numbers (at most 2 per line) | R-18, R-28, R-19, R-20 |
+| 12 | Match accessories to catalogue vehicles on model + year + trim (one accessory trim → one or more catalogue lines); attach the model numbers (view + not-attached list + QA report); write the coverage report in both directions | R-21, R-26, R-27, R-29 |
+| 13 | Write the clean output, the DQ issues, the warnings, the alarms and the change log: one file with the data sheets (one per vehicle), the run summary, the review by cause and the requests to Kia | G-01, G-02, R-30 |
 
 ---
 
@@ -420,6 +695,14 @@ Findings that still need a decision (details in [finding/notes_dump.md](finding/
 | E9 | Are third-party products (TuxMat, remote starters, Fastco wheels, wipers) in scope? |
 | F4 | Partial name matching: replaced by exact matching after the alias table (R-16)? |
 | F5 | Accessory years the catalogue doesn't cover (2018 and older): out of scope? |
+| R-22-Q1 | `DOF14AC200RBQ` (row 2148): is it the 6-passenger mat? If yes, enable C-002 |
+| R-22-Q2 | The April file was edited by hand (row 2147): restore it and let C-001 correct it, or accept hand edits? |
+| R-24-Q1 | Two records give the same fitment but differ in price, dealer cost or labour: keep both, or report as a conflict? |
+| A10 (R-10) | For Kia: rows 872 and 949 list `X-Line Limited` twice. Is another trim missing from these records? |
+| R-26-Q1 | For Kia: is the accessory file's Sportage PHEV 2025 `EX` the catalogue's `EX Premium`? (78 records; the 3 hybrid `EX Premium` lines get no parts today) |
+| R-26-Q2 | For Kia: is `TOW5ZHZBS0DD1MO` (Niro EV Wind 2026, 15 characters, next to `TOW5ZHZ7ZBS0DD1MO`) a typo? It is attached for now (Pax M. 2026-12-29). *(The 6 Sportage lines with 3 numbers are answered: different styles, R-18.)* |
+| R-18-Q1 | Once the catalogue extract has `Style_ID`: does the model-number limit become "at most 2 per style"? |
+| R-27 | Build later: split `Rio/Rio5` into both models; alias `Rio 5-door` = `Rio5` |
 
 ---
 
@@ -470,3 +753,19 @@ Findings that still need a decision (details in [finding/notes_dump.md](finding/
 | 2026-12-23 | 001-D3b | Labour backfill runs on trim rows, in a separate transform stage: stage 1 cleans the whole file (record level), stage 2 explodes trims, fills, applies the year window, then sets aside. R-02 trim rule is now "same standard trim"; R-04 adds partial records. |
 | 2026-12-24 | R-22 | Corrections layer: confirmed fixes in `config/corrections.yaml`, applied right after staging. C-001: `DOH14AP100` is 7-passenger; its French `(6P)` becomes `(7P)` (Pax M.). Open: C-002 for `DOF14AC200RBQ` (R-22-Q1). |
 | 2026-12-24 | R-09 | Placeholder part numbers (`TBD`) are not legitimate data: excluded by the corrections layer (X-001), not quarantined. Comment-TBD records (`ETA TBD`) stay quarantined (001-D4). |
+| 2026-12-29 | A10, R-10 | Repeated trim in a record: still removed (one row per part, vehicle, year and trim), but the kept row is tagged `duplicate_trim_in_row` and the record is reported as a warning, because the repeat may hide a missing trim (Pax M.). |
+| 2026-12-29 | R-23 | Year window filter: a record is kept if its range reaches the window; backwards ranges judged the right way round; unreadable years kept for R-06; expanded years trimmed to the window. Same day (Pax M.): the filter runs **after the year expansion**, on one year per row, never at load time; the notebook calls `filter_by_year` on `yearly_df` (2025+); the pipeline tags in stage 1 and filters after the backfill (001-D3b). |
+| 2026-12-29 | G-08 | Rows are never renumbered; every row keeps its source row to the output. The notebook's `remove_duplicates` no longer resets the index. |
+| 2026-12-29 | R-24 | Same fitment from two records: checked after the trim expansion, in layers (identical → copy removed; description only → variation; price/labour differ → open R-24-Q1). |
+| 2026-12-29 | R-25 | Validated (Pax M.): trims with `+` (`LX+`, `EX+`, `SX+`, `Premium +`, `Wind +`, `LX+ MT`, `LX+ IVT`) are single trims; extra detail (transmission) is read into standard values, never split. |
+| 2026-12-29 | A4, R-08 | Validated (Pax M.): records with no trims are missing applicability; set aside and sent to Kia to advise. `TBD` records are ignored but listed in the output as excluded. |
+| 2026-12-29 | R-22-Q2 | Found: the April file's row 2147 (`DOH14AP100`) was edited by hand (EN and FR description). Recorded as open; conflicts with R-12 and R-22. |
+| 2026-12-29 | R-26 | Stated by Pax M.: accessory → catalogue is one-to-many; the accessory model is inside the catalogue `Description` with the trim (`Carnival HEV` → `Carnival HEV EX`, `LX+`, `SX+`). Matching is on model + year + trim after the config readings. Review 2025–2026: 137 of 153 accessory trims matched; the 16 unmatched are all confirmed vehicles that weren't sold. Open for Kia: R-26-Q1 (Sportage PHEV 2025 `EX`), R-26-Q2 (model numbers that don't pair up, one 15-character number). |
+| 2026-12-29 | R-26, F4 | Notebook matching replaced (Pax M.: "improve the matching logic to increase accuracy and trust"): `match_vehicle_skus` matches on model + year + trim with the config's readings and `match_rule`; the partial name search is gone. The catalogue is deduplicated (the notebook's earlier call didn't keep the result) and cut to the year window. |
+| 2026-12-29 | R-18, R-26 | Model numbers (Pax M.): up to **2 per SKU** are valid (Kia may keep the old number next to the new one), whether or not they look alike, and aren't flagged. More than 2 is a DQ error (6 Sportage X-Line lines in 2025–2026). Numbers of unusual length stay flagged to check. |
+| 2026-12-29 | R-28 | Vehicle names standardized during cleaning, on both datasets (accessory model + trims, catalogue `Description`), from `models.yaml` aliases defined **by keyword, not whole description** (e.g. `Hybrid` → `HEV`, `Plug-in Hybrid` → `PHEV`). Originals kept in `standardized_from`, every change logged; the duplicate check ignores the original. |
+| 2026-12-29 | PE | Checked at Pax M.'s request: `PE` = Product Enhancement (Kia's mid-cycle update / facelift), not Premium (Kia press: "Kia Sorento PE"). No change: `PE` is already a `generation` value, never matched. |
+| 2026-12-29 | R-26, R-29 | Confirmed by Pax M. with a vehicle list: `Sportage PHEV PE` = catalogue Sportage PHEV; 2026 has EX, EX Premium, SX (2 interiors). Matching records go to every matching model number; the ones that don't match are left out. The same structure applies to every model. |
+| 2026-12-29 | R-29 | Output view decided (Pax M.): EV9 trims that read as the same vehicle → one row per part + model number; **all model numbers attached** (the 6 Sportage lines with 3 numbers are different styles of one trim, `Style_ID` to be added to the extract); rows missing labour hours or French description → not attached, listed with the reason. `TBD` part numbers excluded (X-001). |
+| 2026-12-29 | R-27 | Assumption (Pax M.): `Rio` and `Rio5` are two models; a `Rio/Rio5` record applies to both. Documented for the full solution; not a priority (last year 2023). |
+| 2026-12-30 | R-30 | Export decided (Pax M.): **one file** with the data sheets and the report sheets, descriptive sheet names; data sheets one per vehicle with all its years (VW layout + French); `Variant` = VW style + interior / colour (option c); missing labour requested per part, with a pre-filled by-trim sheet. Built as notebook functions (plan 002). |

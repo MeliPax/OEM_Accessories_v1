@@ -213,3 +213,5 @@ exterior_colour:
 generation:
   words:
     - match: PE                            # accessory model names: "Sportage PE", "Sorento HEV PE", "EV6 PE", "Carnival PE"
+                                           # PE = Product Enhancement (Kia's mid-cycle update / facelift), NOT "Premium":
+                                           # Kia press names the update "Kia Sorento PE" (press.kia.com). Checked 2026-12-29 (rules R-26)

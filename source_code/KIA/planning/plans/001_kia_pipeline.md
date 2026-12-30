@@ -108,7 +108,11 @@ The vocabulary, models and 14 vehicle files already exist (drafted and reviewed 
   | `ACCESS_QUALITY_PASSENGER_MISMATCH` | issue | `6P` / `7P` differs between the English and French description; info once corrected |
   | `ACCESS_RECORD_DESCRIPTION_VARIANT` | info | R-11: copies that differ only in description, kept and tagged |
   | `ACCESS_QUALITY_PART_NUMBER_FORMAT`, `ACCESS_QUALITY_NO_FRENCH_DESCRIPTION` | issue | R-01, R-03 |
-  | `ACCESS_TRIM_NONE` / `ACCESS_TRIM_REPEATED` / `ACCESS_TRIM_READING_APPLIED` | issue / info / info | R-08, R-10, `accessory_readings` |
+  | `ACCESS_TRIM_NONE` / `ACCESS_TRIM_REPEATED` / `ACCESS_TRIM_READING_APPLIED` | issue / **warning** / info | R-08, R-10 (repeat removed, record reported: may hide a missing trim; changed 2026-12-29), `accessory_readings` |
+  | `ACCESS_TRIM_MULTIPLE_IN_CELL` | warning | R-25: a trim cell holds `,` `;` `/` or `and` (not `+`); reported, not split |
+  | `CAT_MODEL_NUMBERS_OVER_LIMIT` | issue | R-18: a catalogue line (description + year) has more than 2 model numbers; all still attached |
+  | `CAT_MODEL_NUMBER_LENGTH` | warning | R-26: a model number that isn't 14 or 17 characters (e.g. `TOW5ZHZBS0DD1MO`) |
+  | `ACCESS_RECORD_SAME_FITMENT` | issue | R-24 layer 3: two records give the same part, vehicle, year and trim with a different price, cost or labour (handling open, R-24-Q1) |
   | `ACCESS_FILL_FILLED` / `_CONFLICT` / `_MISSING_LABOUR` / `ACCESS_RECORD_PARTIAL` | info / issue / issue / warning | R-02 – R-04, 001-D3b |
   | `ACCESS_LOOKUP_TRIM_NOT_OFFERED` / `_TRIM_UNKNOWN` | warning / issue | Section 6 of the design |
 
@@ -121,7 +125,8 @@ The vocabulary, models and 14 vehicle files already exist (drafted and reviewed 
 - [ ] **`ingest_helpers.dedupe_vehicles()`** (R-18), before the key check:
   - removes exact copies, then keeps one line per description + model number, case ignored; the first line is kept and `Style_ID`, `Package` and the other columns aren't compared (`VEH_DEDUPE_LINE_REPEATED`, counted);
   - afterwards, a model number with more than one description or year is `VEH_DEDUPE_NUMBER_REUSED`.
-- [ ] **Key check** changes from (model number, year) to (description, model number); all numbers of a description are kept (001-D2).
+- [ ] **Key check** changes from (model number, year) to (description, model number); all numbers of a description are kept (001-D2); more than 2 per line → `CAT_MODEL_NUMBERS_OVER_LIMIT`.
+- [ ] **`standardize_names`** (R-28): `models.yaml` aliases applied to the catalogue `Description` (ingest) and to the accessory model and trim columns (stage 1, staging), keyword by keyword; originals in `standardized_from`, every change logged; the accessory duplicate check ignores `standardized_from`.
 - [ ] **`run_ingest.py`** as VW's: config → ingest → staging → year_window → dedupe → clean → parse → validate → verify → write.
 - [ ] **Tests:** `test_ingest_helpers` (the full-file copy, the two K4 HB 2026 lines that differ only in `Style_ID`, any-case repeats, a reused number flagged); `test_parse_helpers` with the Kia cases in design section 7; `test_end_to_end` with the counts above.
 
@@ -145,10 +150,10 @@ New `pipeline/record_helpers.py`; `accessory_helpers` adapted.
 - [ ] **`check_quality`** (adapted): part number format (R-01), number checks (R-05), MSRP above cost; no French description → set aside (R-03); EN / FR passenger count mismatch → `ACCESS_QUALITY_PASSENGER_MISMATCH` (info when a correction covers it).
 - [ ] **New `pipeline/trim_helpers.py`:**
   - `apply_readings`: the `accessory_readings` for the record's model, trim text and years, logged before → after;
-  - `clean_trims`: Trim 1–8 → list; repeats removed, first spelling kept (R-10); none → set aside (R-08);
+  - `clean_trims`: Trim 1–8 → list; repeats removed, first spelling and column kept, the copy logged with its column, the record flagged `ACCESS_TRIM_REPEATED` (R-10); `+` is part of a name, a cell with `,` `;` `/` or `and` → `ACCESS_TRIM_MULTIPLE_IN_CELL` (R-25); none → set aside (R-08);
   - `read_trims`: each trim text, read with the shared vocabulary into standard values (trim, package, drivetrain, …); an unknown word → `ACCESS_LOOKUP_TRIM_UNKNOWN` (in the window only).
 - [ ] **`write_clean`:** `db/clean/accessory_records_<run_id>.csv` with every record, its standard trims (as text), `in_window` and its stage 1 status.
-- [ ] **Tests:** `test_correction_helpers` (the R-22 cases in design section 7), `test_record_helpers` and `test_trim_helpers`, covering the rules in design section 7 (R-01, R-03, R-05, R-06, R-08 – R-11, R-15, R-16, R-22).
+- [ ] **Tests:** `test_correction_helpers` (the R-22 cases in design section 7), `test_record_helpers` and `test_trim_helpers`, covering the rules in design section 7 (R-01, R-03, R-05, R-06, R-08 – R-11, R-15, R-16, R-22, R-25, G-08).
 
 **Done when:** a real stage 1 run gives the stage 1 counts in the success criteria, and every set-aside or quarantined record has a coded reason.
 
@@ -158,7 +163,7 @@ New `pipeline/record_helpers.py`; `accessory_helpers` adapted.
 - [ ] **`record_helpers.fill_labour`** on trim rows (P3): one value → fill, tag `filled_from_matching_record`, log the source row (`ACCESS_FILL_FILLED`); different values → `ACCESS_FILL_CONFLICT`; none → stays blank. The original blank is kept beside the filled value.
 - [ ] **`year_window`** (VW's `filter_by_year_window` on the tag): keeps rows of `in_window` records, years clipped.
 - [ ] **`record_helpers.set_aside`:** rows without hours → `ACCESS_FILL_MISSING_LABOUR`; each record gets complete / partial / set aside; partial → `ACCESS_RECORD_PARTIAL`, naming the trims missing hours.
-- [ ] **`expand_years`:** one row per year; repeats removed again (R-11).
+- [ ] **`expand_years`:** one row per year; repeats removed again (R-11); then the fitment check (R-24): part + vehicle + year + standard trim from more than one record → identical: copy removed; description only: `ACCESS_RECORD_DESCRIPTION_VARIANT`; price, cost or labour differ: `ACCESS_RECORD_SAME_FITMENT`.
 - [ ] **`lookup_helpers`** (adapted):
   - the vehicle index groups by (model, submodel, year) and keeps each vehicle's standard values;
   - `fetch` resolves each unique (model, submodel, year, standard trim) key once, with `match_rule` per category (001-D5: trim and package exact; drivetrain, seating, transmission, body style only when both name one; interior, colour, battery range, `PE` never);
@@ -187,7 +192,10 @@ New `pipeline/record_helpers.py`; `accessory_helpers` adapted.
 |---|---|---|
 | 001-C1 | Four catalogue items no public source confirmed: Carnival HEV 2027 LX, EV5 2027 GT, EV9 2027 6P/7P packages, Niro EV 2026 Wind+ | User |
 | 001-K1 | Questions for Kia (design section 9): Telluride / EV6 2026 parts, gas Sorento 2026–2027, hours for 17 parts, the five trim / year ranges, `SP751V` – `SP756V` | User |
-| R-22-Q1 | `DOF14AC200RBQ` (row 2146): English 6P, French 7P, the mirror of `DOH14AP100`. Confirm whether it is 6-passenger, then enable C-002 | User |
+| R-22-Q1 | `DOF14AC200RBQ` (Excel row 2148): English 6P, French 7P, the mirror of `DOH14AP100`. Confirm whether it is 6-passenger, then enable C-002 | User |
+| R-22-Q2 | The April file's row 2147 (`DOH14AP100`) was edited by hand (EN and FR description). Restore the file as received and let C-001 fix it, or accept hand edits? The acceptance counts depend on it (R-11 pair kept or removed) | User |
+| R-24-Q1 | Two records with the same fitment but a different price, cost or labour: keep both, or report as a conflict? None in the April file | User |
+| R-10 | Ask Kia: rows 872 and 949 list `X-Line Limited` twice; is another trim missing? | User |
 | 001-F4 | Mark finding F4 closed in the rules and findings once the lookup replaces the notebook's text search | Build, Phase 4 |
 
 ## Risks
@@ -197,6 +205,8 @@ New `pipeline/record_helpers.py`; `accessory_helpers` adapted.
 | The next accessory file has new trim spellings | `ACCESS_LOOKUP_TRIM_UNKNOWN`, parts without vehicles | Flagged with the text; fixed in `keywords.yaml` or `accessory_readings`, never guessed |
 | On 2027-01-01 the window moves to 2026 | 2025 records and vehicles drop out; the baseline changes | Expected (001-D1). The baseline is recorded with its run date |
 | Copied modules drift from VW | Fixes in VW don't reach Kia | Each copied file names its VW source; a later idea can merge them once VW leaves user testing |
+| The analysis notebook's kernel runs pandas 2.2.2, the default Python pandas 3 | Code that works on one fails on the other (e.g. the `expand_trims` "Boolean array expected" error on 2.2.2) | Notebook functions and the pipeline are tested on both versions before they're called ready |
+| A working copy of the source file is edited by hand | Results can't be reproduced from Kia's file; the edit isn't logged | Source files stay as received; fixes go in `corrections.yaml` (R-22). Open case: R-22-Q2 |
 | Stage 2 is run on an old clean file | The export misses a config change made to stage 1 | The clean file's run id and config version are in the stage 2 log; a config change after it gives a warning |
 
 ## Decision log
@@ -206,3 +216,5 @@ New `pipeline/record_helpers.py`; `accessory_helpers` adapted.
 | 2026-12-23 | Plan written from the approved idea (001-D1 – 001-D10, 001-D3b). |
 | 2026-12-24 | Corrections layer added (R-22): `config/corrections.yaml`, `correction_helpers.py`, step 4 of stage 1. Placeholder `TBD` part numbers excluded there (X-001); comment-TBD records stay quarantined. |
 | 2026-12-24 | Corrections prototype for the analysis notebook: `corrections.py` (dict-driven, one function per action) and `tests/test_corrections.py` (20 tests, pass on pandas 2.2.2 and 3.0.5). Phase 3's `pipeline/correction_helpers.py` starts from it, with the dict moved to `config/corrections.yaml`. Found while testing: the notebook's `remove_duplicates` resets the index, which shifts `source_row` once records are excluded; the pipeline never renumbers rows. |
+| 2026-12-29 | Analysis notebook updated and run end to end on pandas 2.2.2 and 3.0.5, no errors. Changes: `filter_by_year` added (R-23), applied with 2025+ on `yearly_df` after `expand_years` (moved there the same day from right after loading, Pax M.: one year per row, fewer ways to go wrong); `expand_trims` drops repeated trims within a record and tags the kept row (R-10 changed: also reported); its pandas 2.2.2 error fixed; `remove_duplicates` no longer resets the index (G-08). |
+| 2026-12-29 | Rules added from the analysis: G-08 (source row kept), R-23 (year window), R-24 (same fitment from two records, layered), R-25 (`+` is part of a trim name). Phase 3 and Phase 4 tasks and message codes updated. Open: R-22-Q2, R-24-Q1. |
